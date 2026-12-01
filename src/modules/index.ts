@@ -1,6 +1,7 @@
 import type { AppEnv } from "../config/env.js";
 import type { MediaProvider, PlatformModule } from "../core/extraction/types.js";
 import type { LyricsLookup } from "../core/lyrics/lrclib.service.js";
+import type { SocialMetadataLookup } from "../core/social/social-metadata.js";
 import type { AppLogger } from "../utils/logger.js";
 import { createInstagramModule } from "./instagram/index.js";
 import { createSpotifyModule } from "./spotify/index.js";
@@ -14,6 +15,7 @@ export interface CreateModulesOptions {
   logger: AppLogger;
   providerOverrides?: Partial<Record<string, readonly MediaProvider[]>>;
   lyricsLookup?: LyricsLookup;
+  socialMetadata?: SocialMetadataLookup;
 }
 
 /**
@@ -32,11 +34,13 @@ export function createPlatformModules(options: CreateModulesOptions): PlatformMo
       env: options.env,
       logger: options.logger,
       providers: options.providerOverrides?.tiktok,
+      socialMetadata: options.socialMetadata,
     }),
     createInstagramModule({
       env: options.env,
       logger: options.logger,
       providers: options.providerOverrides?.instagram,
+      socialMetadata: options.socialMetadata,
     }),
     createYouTubeModule({
       env: options.env,

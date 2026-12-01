@@ -6,6 +6,10 @@ import { getEnv, type AppEnv } from "./config/env.js";
 import { FallbackExtractionEngine } from "./core/extraction/engine.js";
 import type { MediaProvider } from "./core/extraction/types.js";
 import { LrclibLyricsService, type LyricsLookup } from "./core/lyrics/lrclib.service.js";
+import {
+  PublicSocialMetadataClient,
+  type SocialMetadataLookup,
+} from "./core/social/social-metadata.js";
 import { createAuthMiddleware } from "./middlewares/auth.middleware.js";
 import {
   createErrorHandler,
@@ -32,6 +36,7 @@ export interface CreateAppOptions {
   providers?: readonly MediaProvider[];
   providerOverrides?: Partial<Record<string, readonly MediaProvider[]>>;
   lyricsLookup?: LyricsLookup;
+  socialMetadata?: SocialMetadataLookup;
   songSearch?: SongSearchClient;
   streamFetchFn?: FetchLike;
 }
@@ -53,6 +58,14 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       logger,
     });
 
+  const socialMetadata =
+    options.socialMetadata ??
+    new PublicSocialMetadataClient({
+      enabled: env.SOCIAL_META_ENABLED,
+      timeoutMs: env.SOCIAL_META_TIMEOUT_MS,
+      logger,
+    });
+
   const providerOverrides: Partial<Record<string, readonly MediaProvider[]>> = {
     ...options.providerOverrides,
     ...(options.providers ? { spotify: options.providers } : {}),
@@ -63,6 +76,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     logger,
     providerOverrides,
     lyricsLookup,
+    socialMetadata,
   });
 
   const spotifyProviders =

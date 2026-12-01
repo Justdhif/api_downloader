@@ -51,6 +51,8 @@ const rawEnvSchema = z
     CACHE_TTL_MS: nonNegativeIntSchema(0, 300_000),
     LYRICS_ENABLED: booleanStringSchema("true"),
     LYRICS_TIMEOUT_MS: positiveIntSchema(4_000, 30_000),
+    SOCIAL_META_ENABLED: booleanStringSchema("true"),
+    SOCIAL_META_TIMEOUT_MS: positiveIntSchema(4_000, 30_000),
   })
   .superRefine((data, ctx) => {
     if (data.API_AUTH_ENABLED) {
@@ -104,6 +106,8 @@ export interface AppEnv {
   CACHE_TTL_MS: number;
   LYRICS_ENABLED: boolean;
   LYRICS_TIMEOUT_MS: number;
+  SOCIAL_META_ENABLED: boolean;
+  SOCIAL_META_TIMEOUT_MS: number;
 }
 
 function parseCorsOrigins(raw: string): "*" | string[] {
@@ -176,6 +180,8 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     CACHE_TTL_MS: data.CACHE_TTL_MS,
     LYRICS_ENABLED: data.LYRICS_ENABLED,
     LYRICS_TIMEOUT_MS: data.LYRICS_TIMEOUT_MS,
+    SOCIAL_META_ENABLED: data.SOCIAL_META_ENABLED,
+    SOCIAL_META_TIMEOUT_MS: data.SOCIAL_META_TIMEOUT_MS,
   };
 }
 

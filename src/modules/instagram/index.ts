@@ -1,8 +1,9 @@
 import type { AppEnv } from "../../config/env.js";
 import { FallbackExtractionEngine } from "../../core/extraction/engine.js";
-import { MediaService } from "../../core/extraction/service.js";
 import type { MediaProvider, PlatformModule } from "../../core/extraction/types.js";
 import { createMediaRoutes } from "../../core/http/media-routes.js";
+import { SocialMediaService } from "../../core/social/social-media.service.js";
+import type { SocialMetadataLookup } from "../../core/social/social-metadata.js";
 import type { AppLogger } from "../../utils/logger.js";
 import { createInstagramProviders } from "./instagram.providers.js";
 import { validateInstagramUrl } from "./instagram.validator.js";
@@ -11,6 +12,7 @@ export interface CreateInstagramModuleOptions {
   env: AppEnv;
   logger: AppLogger;
   providers?: readonly MediaProvider[];
+  socialMetadata?: SocialMetadataLookup;
 }
 
 export function createInstagramModule(
@@ -30,17 +32,23 @@ export function createInstagramModule(
     },
   });
 
-  const service = new MediaService(
+  const service = new SocialMediaService({
     engine,
-    validateInstagramUrl,
-    options.env.CACHE_TTL_MS,
-  );
+    validateUrl: validateInstagramUrl,
+    cacheTtlMs: options.env.CACHE_TTL_MS,
+    fetchMetadata: options.socialMetadata
+      ? (url) => options.socialMetadata!.fetchInstagramMetadata(url)
+      : undefined,
+  });
 
   return {
     id: "instagram",
     basePath: "/api/instagram",
     infoPath: "/media",
     methods: service.getMethods(),
-    router: createMediaRoutes(service, { infoPath: "/media" }),
+    router: createMediaRoutes(service, {
+      infoPath: "/media",
+      aliasPaths: ["/post", "/reel"],
+    }),
   };
 }

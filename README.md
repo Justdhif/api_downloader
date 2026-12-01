@@ -157,6 +157,8 @@ Validated at startup via Zod in [src/config/env.ts](src/config/env.ts).
 | `CACHE_TTL_MS` | `0` | Optional in-memory cache TTL in ms (`0` disables; max `300000`, clamped to JWT `exp`) |
 | `LYRICS_ENABLED` | `true` | Enable best-effort LRCLIB synced lyrics enrichment on Spotify audio endpoints |
 | `LYRICS_TIMEOUT_MS` | `4000` | Timeout in ms for LRCLIB lyrics lookup |
+| `SOCIAL_META_ENABLED` | `true` | Enable best-effort engagement stats (`likes`, `views`, `comments`) on TikTok/Instagram |
+| `SOCIAL_META_TIMEOUT_MS` | `4000` | Timeout in ms for TikTok/Instagram metadata enrichment |
 
 ## API Endpoints
 
@@ -224,14 +226,14 @@ Lists all registered platform modules and their active extraction methods:
 ### TikTok Endpoints (`/api/tiktok/*`)
 
 - `GET /api/tiktok/methods` — Lists active TikTok methods (`snaptik`, `tiktokio`, `tikdownloader`, `ssstik`).
-- `GET /api/tiktok/media?url=<TIKTOK_URL>` — Extracts video/slideshow/audio metadata and download URLs (supports `tiktok.com`, `vt.tiktok.com`, `vm.tiktok.com`, `tt.site`).
-- `GET /api/tiktok/download?url=<TIKTOK_URL>` — Returns `primaryDownload` + `downloads`.
+- `GET /api/tiktok/media?url=<TIKTOK_URL>` (alias: `/post`) — Extracts video/slideshow/audio metadata, engagement `stats` (`likes`, `views`, `comments`, `shares`, `saves`), `authorProfile`, `mediaType`, `previews` (`thumbnail`, `photos[]`, `videos[]`, `audios[]`), and `downloads` (`?meta=false` to skip extra stats lookup).
+- `GET /api/tiktok/download?url=<TIKTOK_URL>` — Returns `primaryDownload` + `downloads` alongside `stats` and `previews`.
 
 ### Instagram Endpoints (`/api/instagram/*`)
 
 - `GET /api/instagram/methods` — Lists active Instagram methods (`indown`, `snapsave`, `direct`).
-- `GET /api/instagram/media?url=<INSTAGRAM_URL>` — Extracts post, reel, TV, or carousel media and download URLs (`/p/`, `/reel/`, `/reels/`, `/tv/`).
-- `GET /api/instagram/download?url=<INSTAGRAM_URL>` — Returns `primaryDownload` + `downloads`.
+- `GET /api/instagram/media?url=<INSTAGRAM_URL>` (aliases: `/post`, `/reel`) — Extracts post, reel, TV, or carousel metadata, `stats` (`likes`, `views`, `comments`), `authorProfile`, `mediaType`, `previews` (`thumbnail`, `photos[]` with 1+ images, `videos[]`), and `downloads` (`?meta=false` to skip extra stats lookup).
+- `GET /api/instagram/download?url=<INSTAGRAM_URL>` — Returns `primaryDownload` + `downloads` alongside `stats` and `previews`.
 
 ## Error Codes
 

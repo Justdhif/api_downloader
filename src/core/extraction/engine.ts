@@ -2,9 +2,13 @@ import { AppError, ProviderTimeoutError } from "../../utils/errors.js";
 import type { AppLogger } from "../../utils/logger.js";
 import { executeWithTimeout } from "./timeout.js";
 import type {
+  MediaAuthorProfile,
   MediaExtractionResult,
   MediaKind,
+  MediaPreviews,
   MediaProvider,
+  MediaStats,
+  MediaVideoPreview,
   NormalizedDownload,
   NormalizedMediaData,
   ScraprDownloadItem,
@@ -75,15 +79,110 @@ function cleanOptionalString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function cleanAuthor(value: unknown): string | undefined {
+function cleanAuthor(value: unknown): {
+  author?: string;
+  authorProfile?: MediaAuthorProfile;
+} {
   if (typeof value === "string") {
-    return cleanOptionalString(value);
+    const cleaned = cleanOptionalString(value);
+    return cleaned ? { author: cleaned } : {};
   }
   if (value && typeof value === "object") {
-    const obj = value as { name?: unknown; username?: unknown };
-    return cleanOptionalString(obj.name) ?? cleanOptionalString(obj.username);
+    const obj = value as { name?: unknown; username?: unknown; avatar?: unknown };
+    const name = cleanOptionalString(obj.name);
+    const username = cleanOptionalString(obj.username);
+    const avatar = isSafeExternalHttpsUrl(obj.avatar) ? obj.avatar.trim() : undefined;
+
+    const profile: MediaAuthorProfile = {
+      ...(name ? { name } : {}),
+      ...(username ? { username } : {}),
+      ...(avatar ? { avatar } : {}),
+    };
+
+    const primaryAuthor = name ?? username;
+    return {
+      ...(primaryAuthor ? { author: primaryAuthor } : {}),
+      ...(Object.keys(profile).length > 0 ? { authorProfile: profile } : {}),
+    };
+  }
+  return {};
+}
+
+function cleanNonNegativeCount(...candidates: unknown[]): number | undefined {
+  for (const raw of candidates) {
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+      return Math.trunc(raw);
+    }
   }
   return undefined;
+}
+
+function extractStats(rawStats: unknown): MediaStats | undefined {
+  if (!rawStats || typeof rawStats !== "object") {
+    return undefined;
+  }
+
+  const s = rawStats as Record<string, unknown>;
+  const likes = cleanNonNegativeCount(s.likes, s.likeCount, s.diggCount, s.digg_count);
+  const views = cleanNonNegativeCount(s.views, s.playCount, s.play_count);
+  const comments = cleanNonNegativeCount(s.comments, s.commentCount, s.comment_count);
+  const shares = cleanNonNegativeCount(s.shares, s.shareCount, s.share_count);
+  const saves = cleanNonNegativeCount(s.saves, s.collectCount, s.collect_count);
+
+  const stats: MediaStats = {
+    ...(likes !== undefined ? { likes } : {}),
+    ...(views !== undefined ? { views } : {}),
+    ...(comments !== undefined ? { comments } : {}),
+    ...(shares !== undefined ? { shares } : {}),
+    ...(saves !== undefined ? { saves } : {}),
+  };
+
+  return Object.keys(stats).length > 0 ? stats : undefined;
+}
+
+/**
+ * Builds structured photo/video/audio preview collections from normalized downloads and thumbnail.
+ */
+export function buildMediaPreviews(
+  downloads: readonly NormalizedDownload[],
+  thumbnail?: string,
+): MediaPreviews {
+  const photos: string[] = [];
+  const seenPhotos = new Set<string>();
+  const videos: MediaVideoPreview[] = [];
+  const audios: string[] = [];
+  const seenAudios = new Set<string>();
+
+  for (const item of downloads) {
+    const itemType = item.type.toLowerCase();
+    if (IMAGE_TYPES.has(itemType)) {
+      if (!seenPhotos.has(item.url)) {
+        seenPhotos.add(item.url);
+        photos.push(item.url);
+      }
+    } else if (VIDEO_TYPES.has(itemType)) {
+      videos.push({
+        url: item.url,
+        quality: item.quality,
+        ...(item.thumbnail ? { thumbnail: item.thumbnail } : {}),
+      });
+    } else if (AUDIO_TYPES.has(itemType)) {
+      if (!seenAudios.has(item.url)) {
+        seenAudios.add(item.url);
+        audios.push(item.url);
+      }
+    }
+  }
+
+  const resolvedThumbnail = thumbnail ?? photos[0] ?? videos[0]?.thumbnail;
+
+  return {
+    ...(resolvedThumbnail ? { thumbnail: resolvedThumbnail } : {}),
+    photos,
+    videos,
+    audios,
+    mediaCount: photos.length + videos.length,
+  };
 }
 
 function inferMediaKind(
@@ -147,11 +246,26 @@ export function normalizeMediaResponse(
   const title = cleanOptionalString(result.title);
   if (title) normalizedData.title = title;
 
+  const caption = cleanOptionalString(result.caption);
+  if (caption) normalizedData.caption = caption;
+
   const artist = cleanOptionalString(result.artist);
   if (artist) normalizedData.artist = artist;
 
-  const author = cleanAuthor(result.author);
+  const { author, authorProfile } = cleanAuthor(result.author);
   if (author) normalizedData.author = author;
+  if (authorProfile) normalizedData.authorProfile = authorProfile;
+
+  const stats = extractStats(result.stats);
+  if (stats) normalizedData.stats = stats;
+
+  if (
+    typeof result.duration === "number" &&
+    Number.isFinite(result.duration) &&
+    result.duration > 0
+  ) {
+    normalizedData.duration = Math.round(result.duration);
+  }
 
   const album = cleanOptionalString(result.album);
   if (album) normalizedData.album = album;

@@ -9,6 +9,10 @@ import type {
 
 export type UrlValidatorFn = (rawUrl: unknown) => ValidatedUrlResult;
 
+export interface MediaResolveOptions {
+  includeMeta?: boolean;
+}
+
 export interface MediaInfoResponse {
   success: true;
   data: NormalizedMediaData;
@@ -24,10 +28,19 @@ export interface MediaDownloadResponse {
   provider: string;
 }
 
+export interface MediaServiceLike {
+  getMethods(): string[];
+  getMedia(rawUrl: unknown, options?: MediaResolveOptions): Promise<MediaInfoResponse>;
+  getDownload(
+    rawUrl: unknown,
+    options?: MediaResolveOptions,
+  ): Promise<MediaDownloadResponse>;
+}
+
 /**
  * Reusable platform service handling URL validation, bounded TTL caching, and fallback extraction.
  */
-export class MediaService {
+export class MediaService implements MediaServiceLike {
   private readonly engine: FallbackExtractionEngine;
   private readonly validateUrl: UrlValidatorFn;
   private readonly cache: BoundedExtractionCache;
@@ -46,7 +59,10 @@ export class MediaService {
     return this.engine.getEnabledProviderNames();
   }
 
-  public async getMedia(rawUrl: unknown): Promise<MediaInfoResponse> {
+  public async getMedia(
+    rawUrl: unknown,
+    _options?: MediaResolveOptions,
+  ): Promise<MediaInfoResponse> {
     const extraction = await this.resolveMedia(rawUrl);
     return {
       success: true,
@@ -55,7 +71,10 @@ export class MediaService {
     };
   }
 
-  public async getDownload(rawUrl: unknown): Promise<MediaDownloadResponse> {
+  public async getDownload(
+    rawUrl: unknown,
+    _options?: MediaResolveOptions,
+  ): Promise<MediaDownloadResponse> {
     const extraction = await this.resolveMedia(rawUrl);
     const primaryDownload = extraction.data.downloads[0]!;
 

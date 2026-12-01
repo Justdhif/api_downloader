@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { parseEnv, type AppEnv } from "../src/config/env.js";
 import type { MediaProvider, ScraprMediaResponse } from "../src/core/extraction/types.js";
+import type { SocialMetadataLookup } from "../src/core/social/social-metadata.js";
 import { validateInstagramUrl } from "../src/modules/instagram/instagram.validator.js";
 import { validateTikTokUrl } from "../src/modules/tiktok/tiktok.validator.js";
 import { AppError } from "../src/utils/errors.js";
@@ -17,6 +18,8 @@ function makeTestEnv(overrides: Record<string, string | undefined> = {}): AppEnv
     PROVIDER_TIMEOUT_MS: "1000",
     EXTRACTION_TIMEOUT_MS: "4000",
     CACHE_TTL_MS: "0",
+    LYRICS_ENABLED: "false",
+    SOCIAL_META_ENABLED: "false",
     ...overrides,
   });
 }
@@ -101,73 +104,149 @@ describe("TikTok & Instagram URL Validation", () => {
   });
 });
 
-describe("TikTok & Instagram API Endpoints", () => {
+describe("TikTok & Instagram API Endpoints (Stats + Previews)", () => {
   const silentLogger = createLogger("silent");
 
-  it("GET /api/tiktok/methods and /api/tiktok/media extract video & music with fallback", async () => {
+  it("GET /api/tiktok/media and /post return video previews, audio, and merged stats", async () => {
     const snaptik = makeProvider("snaptik", async () => ({
-      status: false,
-      message: "Token failed",
-    }));
-    const tiktokio = makeProvider("tiktokio", async () => ({
       status: true,
       result: {
         title: "Funny Cat Video",
-        author: { name: "CatLover", username: "@catlover" },
+        author: {
+          name: "CatLover",
+          username: "catlover",
+          avatar: "https://p16.tiktokcdn.com/avatar.jpg",
+        },
         thumbnail: "https://p16.tiktokcdn.com/thumb.jpg",
         type: "video",
+        stats: {
+          playCount: 50000,
+          commentCount: 320,
+          shareCount: 95,
+        },
         downloads: [
-          { type: "video", quality: "1080p", url: "https://cdn.tiktokio.com/video.mp4" },
-          { type: "music", quality: "MP3", url: "https://cdn.tiktokio.com/audio.mp3" },
+          { type: "mp4", quality: "HD", url: "https://cdn.tiktok.example/video.mp4" },
         ],
       },
     }));
+
+    const socialMetadata: SocialMetadataLookup = {
+      fetchTikTokMetadata: vi.fn(async () => ({
+        duration: 18,
+        stats: {
+          likes: 4200,
+          views: 50500,
+          comments: 320,
+          shares: 95,
+        },
+      })),
+      fetchInstagramMetadata: vi.fn(async () => undefined),
+    };
 
     const app = createApp({
       env: makeTestEnv(),
       logger: silentLogger,
       providerOverrides: {
-        tiktok: [snaptik, tiktokio],
+        tiktok: [snaptik],
       },
+      socialMetadata,
     });
 
-    const methodsRes = await app.request("/api/tiktok/methods");
-    expect(methodsRes.status).toBe(200);
-    expect(await methodsRes.json()).toEqual({
-      success: true,
-      methods: ["snaptik", "tiktokio"],
-    });
-
-    const mediaRes = await app.request(
-      "/api/tiktok/media?url=" + encodeURIComponent("https://www.tiktok.com/@catlover/video/1234567890"),
+    const res = await app.request(
+      "/api/tiktok/post?url=" + encodeURIComponent("https://www.tiktok.com/@catlover/video/1234567890"),
     );
-    expect(mediaRes.status).toBe(200);
-    expect(await mediaRes.json()).toEqual({
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
       success: true,
       data: {
         title: "Funny Cat Video",
         author: "CatLover",
+        authorProfile: {
+          name: "CatLover",
+          username: "catlover",
+          avatar: "https://p16.tiktokcdn.com/avatar.jpg",
+        },
         thumbnail: "https://p16.tiktokcdn.com/thumb.jpg",
         type: "video",
+        mediaType: "video",
+        duration: 18,
+        stats: {
+          likes: 4200,
+          views: 50000,
+          comments: 320,
+          shares: 95,
+        },
+        previews: {
+          thumbnail: "https://p16.tiktokcdn.com/thumb.jpg",
+          photos: [],
+          videos: [{ url: "https://cdn.tiktok.example/video.mp4", quality: "HD" }],
+          audios: [],
+          mediaCount: 1,
+        },
         downloads: [
-          { url: "https://cdn.tiktokio.com/video.mp4", type: "video", quality: "1080p" },
-          { url: "https://cdn.tiktokio.com/audio.mp3", type: "music", quality: "MP3" },
+          { url: "https://cdn.tiktok.example/video.mp4", type: "mp4", quality: "HD" },
         ],
       },
-      provider: "tiktokio",
+      provider: "snaptik",
     });
   });
 
-  it("GET /api/instagram/download extracts carousel/reel media and protects with API key when enabled", async () => {
-    const indown = makeProvider("indown", async () => ({
-      status: false,
-      message: "Rate limited",
-    }));
-    const direct = makeProvider("direct", async () => ({
+  it("handles TikTok multi-photo slideshow previews and ?meta=false", async () => {
+    const tiktokio = makeProvider("tiktokio", async () => ({
       status: true,
       result: {
-        title: "Sunset Carousel",
-        author: { name: "Traveler", username: "@traveler" },
+        title: "Slide Post",
+        author: "slideuser",
+        downloads: [
+          { type: "photo", url: "https://cdn.tiktok.example/p1.jpg" },
+          { type: "photo", url: "https://cdn.tiktok.example/p2.jpg" },
+          { type: "music", url: "https://cdn.tiktok.example/bgm.mp3" },
+        ],
+      },
+    }));
+
+    const socialMetadata: SocialMetadataLookup = {
+      fetchTikTokMetadata: vi.fn(async () => ({ stats: { likes: 100 } })),
+      fetchInstagramMetadata: vi.fn(async () => undefined),
+    };
+
+    const app = createApp({
+      env: makeTestEnv(),
+      logger: silentLogger,
+      providerOverrides: { tiktok: [tiktokio] },
+      socialMetadata,
+    });
+
+    const res = await app.request(
+      "/api/tiktok/download?url=" +
+        encodeURIComponent("https://www.tiktok.com/@slideuser/photo/7123456789012345678") +
+        "&meta=false",
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        mediaType: string;
+        previews: { photos: string[]; audios: string[]; mediaCount: number };
+        stats?: unknown;
+      };
+    };
+
+    expect(body.data.mediaType).toBe("carousel");
+    expect(body.data.previews.photos).toEqual([
+      "https://cdn.tiktok.example/p1.jpg",
+      "https://cdn.tiktok.example/p2.jpg",
+    ]);
+    expect(body.data.previews.audios).toEqual(["https://cdn.tiktok.example/bgm.mp3"]);
+    expect(body.data.previews.mediaCount).toBe(2);
+    expect(body.data.stats).toBeUndefined();
+    expect(socialMetadata.fetchTikTokMetadata).not.toHaveBeenCalled();
+  });
+
+  it("GET /api/instagram/reel and /download return carousel/reel previews, stats, and API key auth", async () => {
+    const indown = makeProvider("indown", async () => ({
+      status: true,
+      result: {
+        title: "Instagram Media",
         thumbnail: "https://scontent.cdninstagram.com/cover.jpg",
         downloads: [
           { type: "image", quality: "Photo 1", url: "https://scontent.cdninstagram.com/p1.jpg" },
@@ -176,6 +255,25 @@ describe("TikTok & Instagram API Endpoints", () => {
       },
     }));
 
+    const socialMetadata: SocialMetadataLookup = {
+      fetchTikTokMetadata: vi.fn(async () => undefined),
+      fetchInstagramMetadata: vi.fn(async () => ({
+        title: "Sunset trip reel",
+        caption: "Sunset trip reel #travel",
+        author: "Traveler",
+        authorProfile: {
+          name: "Traveler",
+          username: "@traveler",
+          avatar: "https://scontent.cdninstagram.com/avatar.jpg",
+        },
+        stats: {
+          likes: 1520,
+          views: 28900,
+          comments: 44,
+        },
+      })),
+    };
+
     const app = createApp({
       env: makeTestEnv({
         API_AUTH_ENABLED: "true",
@@ -183,29 +281,45 @@ describe("TikTok & Instagram API Endpoints", () => {
       }),
       logger: silentLogger,
       providerOverrides: {
-        instagram: [indown, direct],
+        instagram: [indown],
       },
+      socialMetadata,
     });
 
     const unauth = await app.request(
-      "/api/instagram/download?url=" + encodeURIComponent("https://www.instagram.com/p/ABC_123xyz/"),
+      "/api/instagram/download?url=" + encodeURIComponent("https://www.instagram.com/reel/ABC_123xyz/"),
     );
     expect(unauth.status).toBe(401);
 
     const ok = await app.request(
-      "/api/instagram/download?url=" + encodeURIComponent("https://www.instagram.com/p/ABC_123xyz/"),
+      "/api/instagram/download?url=" + encodeURIComponent("https://www.instagram.com/reel/ABC_123xyz/"),
       { headers: { "x-api-key": "secret-ig-key" } },
     );
     expect(ok.status).toBe(200);
-    const body = await ok.json();
+    const body = (await ok.json()) as {
+      success: boolean;
+      provider: string;
+      data: {
+        title: string;
+        caption: string;
+        mediaType: string;
+        stats: { likes: number; views: number; comments: number };
+        previews: { photos: string[]; videos: Array<{ url: string }>; mediaCount: number };
+        primaryDownload: { url: string };
+      };
+    };
+
     expect(body.success).toBe(true);
-    expect(body.provider).toBe("direct");
-    expect(body.data.type).toBe("media");
-    expect(body.data.author).toBe("Traveler");
-    expect(body.data.primaryDownload).toEqual({
-      url: "https://scontent.cdninstagram.com/p1.jpg",
-      type: "image",
-      quality: "Photo 1",
-    });
+    expect(body.provider).toBe("indown");
+    expect(body.data.title).toBe("Sunset trip reel");
+    expect(body.data.caption).toBe("Sunset trip reel #travel");
+    expect(body.data.mediaType).toBe("reel");
+    expect(body.data.stats).toEqual({ likes: 1520, views: 28900, comments: 44 });
+    expect(body.data.previews.photos).toEqual(["https://scontent.cdninstagram.com/p1.jpg"]);
+    expect(body.data.previews.videos).toEqual([
+      { url: "https://scontent.cdninstagram.com/v2.mp4", quality: "HD" },
+    ]);
+    expect(body.data.previews.mediaCount).toBe(2);
+    expect(body.data.primaryDownload.url).toBe("https://scontent.cdninstagram.com/p1.jpg");
   });
 });
