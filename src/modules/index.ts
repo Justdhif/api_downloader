@@ -5,6 +5,7 @@ import type { AppLogger } from "../utils/logger.js";
 import { createInstagramModule } from "./instagram/index.js";
 import { createSpotifyModule } from "./spotify/index.js";
 import { createTikTokModule } from "./tiktok/index.js";
+import { createYouTubeModule } from "./youtube/index.js";
 
 export type { PlatformModule };
 
@@ -17,7 +18,7 @@ export interface CreateModulesOptions {
 
 /**
  * Central platform module registry.
- * Registers Spotify, TikTok, and Instagram extraction modules under `/api/<platform>/*`.
+ * Registers Spotify, TikTok, Instagram, and YouTube extraction modules under `/api/<platform>/*`.
  */
 export function createPlatformModules(options: CreateModulesOptions): PlatformModule[] {
   return [
@@ -36,6 +37,11 @@ export function createPlatformModules(options: CreateModulesOptions): PlatformMo
       env: options.env,
       logger: options.logger,
       providers: options.providerOverrides?.instagram,
+    }),
+    createYouTubeModule({
+      env: options.env,
+      logger: options.logger,
+      providers: options.providerOverrides?.youtube,
     }),
   ];
 }

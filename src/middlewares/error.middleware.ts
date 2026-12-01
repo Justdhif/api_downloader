@@ -64,11 +64,19 @@ export const notFoundHandler: NotFoundHandler = (c) => {
 };
 
 /**
- * Enforces an upper bound on serialized response size to protect memory and serverless payload limits.
+ * Enforces an upper bound on serialized response size for buffered payloads (skips binary/audio streams).
  */
 export function createResponseSizeMiddleware(maxBytes: number): MiddlewareHandler {
   return async (c, next) => {
     await next();
+
+    const contentType = c.res.headers.get("content-type")?.toLowerCase() ?? "";
+    if (
+      contentType.startsWith("audio/") ||
+      contentType.startsWith("application/octet-stream")
+    ) {
+      return;
+    }
 
     const contentLengthHeader = c.res.headers.get("content-length");
     if (contentLengthHeader) {

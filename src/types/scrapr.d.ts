@@ -49,8 +49,11 @@ declare module "@coflyn/scrapr" {
       direct: ScraprPlatformScraper;
     };
     youtube: {
-      ytmp3: ScraprPlatformScraper;
-      ytmp3gg: ScraprPlatformScraper;
+      ytmp3: (url: string, format?: string) => Promise<ScraprRawResponse>;
+      ytmp3gg: (
+        url: string,
+        options?: { format?: string; quality?: string },
+      ) => Promise<ScraprRawResponse>;
       playlist: ScraprPlatformScraper;
     };
     twitter: {

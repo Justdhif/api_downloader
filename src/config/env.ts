@@ -46,6 +46,7 @@ const rawEnvSchema = z
     PROVIDER_TIMEOUT_MS: positiveIntSchema(12_000, 120_000),
     EXTRACTION_TIMEOUT_MS: positiveIntSchema(30_000, 300_000),
     MAX_RESPONSE_BYTES: positiveIntSchema(1_048_576, 4_194_304),
+    MAX_STREAM_BYTES: positiveIntSchema(18_874_368, 20_971_520),
     DISABLED_PROVIDERS: z.string().optional().default(""),
     CACHE_TTL_MS: nonNegativeIntSchema(0, 300_000),
     LYRICS_ENABLED: booleanStringSchema("true"),
@@ -98,6 +99,7 @@ export interface AppEnv {
   PROVIDER_TIMEOUT_MS: number;
   EXTRACTION_TIMEOUT_MS: number;
   MAX_RESPONSE_BYTES: number;
+  MAX_STREAM_BYTES: number;
   DISABLED_PROVIDERS: string[];
   CACHE_TTL_MS: number;
   LYRICS_ENABLED: boolean;
@@ -169,6 +171,7 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     PROVIDER_TIMEOUT_MS: data.PROVIDER_TIMEOUT_MS,
     EXTRACTION_TIMEOUT_MS: data.EXTRACTION_TIMEOUT_MS,
     MAX_RESPONSE_BYTES: data.MAX_RESPONSE_BYTES,
+    MAX_STREAM_BYTES: data.MAX_STREAM_BYTES,
     DISABLED_PROVIDERS: disabledProviders,
     CACHE_TTL_MS: data.CACHE_TTL_MS,
     LYRICS_ENABLED: data.LYRICS_ENABLED,

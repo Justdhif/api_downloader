@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { getEnv, type AppEnv } from "./config/env.js";
+import { FallbackExtractionEngine } from "./core/extraction/engine.js";
 import type { MediaProvider } from "./core/extraction/types.js";
 import { LrclibLyricsService, type LyricsLookup } from "./core/lyrics/lrclib.service.js";
 import { createAuthMiddleware } from "./middlewares/auth.middleware.js";
@@ -15,6 +16,12 @@ import {
 import { createRateLimitMiddleware } from "./middlewares/rate-limit.middleware.js";
 import { createPlatformModules } from "./modules/index.js";
 import { createLyricsRoutes } from "./modules/lyrics/lyrics.routes.js";
+import type { FetchLike } from "./modules/play/audio-stream.js";
+import { createPlayRoutes } from "./modules/play/play.routes.js";
+import { PlayService } from "./modules/play/play.service.js";
+import { PublicSongSearchClient, type SongSearchClient } from "./modules/play/song-search.js";
+import { createSpotifyProviders } from "./modules/spotify/spotify.providers.js";
+import { createYouTubeAudioProviders } from "./modules/youtube/youtube.providers.js";
 import { createLogger, type AppLogger } from "./utils/logger.js";
 
 const DEFAULT_AXIOS_MAX_CONTENT_BYTES = 5 * 1024 * 1024; // 5 MB safety cap for upstream HTML/JSON
@@ -25,6 +32,8 @@ export interface CreateAppOptions {
   providers?: readonly MediaProvider[];
   providerOverrides?: Partial<Record<string, readonly MediaProvider[]>>;
   lyricsLookup?: LyricsLookup;
+  songSearch?: SongSearchClient;
+  streamFetchFn?: FetchLike;
 }
 
 export function createApp(options: CreateAppOptions = {}): Hono {
@@ -56,6 +65,39 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     lyricsLookup,
   });
 
+  const spotifyProviders =
+    providerOverrides.spotify ?? createSpotifyProviders(env.DISABLED_PROVIDERS);
+  const youtubeProviders =
+    providerOverrides.youtube ?? createYouTubeAudioProviders(env.DISABLED_PROVIDERS);
+
+  const playService = new PlayService({
+    spotifyEngine: new FallbackExtractionEngine({
+      platform: "Spotify",
+      providers: spotifyProviders,
+      providerTimeoutMs: env.PROVIDER_TIMEOUT_MS,
+      extractionTimeoutMs: env.EXTRACTION_TIMEOUT_MS,
+      logger,
+      normalization: { mediaKind: "audio", audioOnly: true },
+    }),
+    youtubeEngine: new FallbackExtractionEngine({
+      platform: "YouTube",
+      providers: youtubeProviders,
+      providerTimeoutMs: env.PROVIDER_TIMEOUT_MS,
+      extractionTimeoutMs: env.EXTRACTION_TIMEOUT_MS,
+      logger,
+      normalization: { mediaKind: "audio", audioOnly: true },
+    }),
+    songSearch: options.songSearch ?? new PublicSongSearchClient(logger),
+    lyricsLookup,
+    cacheTtlMs: env.CACHE_TTL_MS,
+  });
+
+  const { playRouter, audioRouter } = createPlayRoutes({
+    playService,
+    maxStreamBytes: env.MAX_STREAM_BYTES,
+    streamFetchFn: options.streamFetchFn,
+  });
+
   const app = new Hono();
 
   app.use("*", secureHeaders());
@@ -64,7 +106,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     cors({
       origin: env.CORS_ORIGINS,
       allowMethods: ["GET", "OPTIONS"],
-      allowHeaders: ["Content-Type", "x-api-key"],
+      allowHeaders: ["Content-Type", "x-api-key", "Range"],
       maxAge: 86400,
     }),
   );
@@ -88,6 +130,8 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     endpoints: {
       health: "/api/health",
       platforms: "/api/platforms",
+      play: "/api/play?q=<URL_OR_SONG_QUERY>",
+      audioStream: "/api/audio/stream?q=<URL_OR_SONG_QUERY>",
       lyrics: "/api/lyrics?track=<TITLE>&artist=<ARTIST>",
     },
     platforms: modules.map((mod) => ({
@@ -140,6 +184,13 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     app.use(`${mod.basePath}/*`, authMiddleware);
     app.route(mod.basePath, mod.router);
   }
+
+  app.use("/api/play", authMiddleware);
+  app.use("/api/play/*", authMiddleware);
+  app.route("/api/play", playRouter);
+
+  app.use("/api/audio/*", authMiddleware);
+  app.route("/api/audio", audioRouter);
 
   app.use("/api/lyrics", authMiddleware);
   app.use("/api/lyrics/*", authMiddleware);

@@ -56,7 +56,7 @@ describe("Media Downloader API (Core + Spotify Module)", () => {
         success: boolean;
         name: string;
         authRequired: boolean;
-        endpoints: { health: string; platforms: string; lyrics: string };
+        endpoints: { health: string; platforms: string; play: string; audioStream: string; lyrics: string };
         platforms: Array<{ id: string; basePath: string; endpoints: { info: string } }>;
       };
       expect(body.success).toBe(true);
@@ -65,9 +65,16 @@ describe("Media Downloader API (Core + Spotify Module)", () => {
       expect(body.endpoints).toEqual({
         health: "/api/health",
         platforms: "/api/platforms",
+        play: "/api/play?q=<URL_OR_SONG_QUERY>",
+        audioStream: "/api/audio/stream?q=<URL_OR_SONG_QUERY>",
         lyrics: "/api/lyrics?track=<TITLE>&artist=<ARTIST>",
       });
-      expect(body.platforms.map((p) => p.id)).toEqual(["spotify", "tiktok", "instagram"]);
+      expect(body.platforms.map((p) => p.id)).toEqual([
+        "spotify",
+        "tiktok",
+        "instagram",
+        "youtube",
+      ]);
       expect(body.platforms[0]?.endpoints.info).toBe("/api/spotify/track?url=<URL>");
       expect(body.platforms[1]?.endpoints.info).toBe("/api/tiktok/media?url=<URL>");
     }
@@ -108,7 +115,12 @@ describe("Media Downloader API (Core + Spotify Module)", () => {
       platforms: Array<{ id: string; basePath: string; methods: string[] }>;
     };
     expect(body.success).toBe(true);
-    expect(body.platforms.map((p) => p.id)).toEqual(["spotify", "tiktok", "instagram"]);
+    expect(body.platforms.map((p) => p.id)).toEqual([
+      "spotify",
+      "tiktok",
+      "instagram",
+      "youtube",
+    ]);
     expect(body.platforms[0]).toEqual({
       id: "spotify",
       basePath: "/api/spotify",

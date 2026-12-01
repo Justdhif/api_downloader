@@ -151,7 +151,8 @@ Validated at startup via Zod in [src/config/env.ts](src/config/env.ts).
 | `RATE_LIMIT_MAX` | `30` | Max requests per client IP or API key per window |
 | `PROVIDER_TIMEOUT_MS` | `12000` | Timeout per extraction provider in milliseconds |
 | `EXTRACTION_TIMEOUT_MS` | `30000` | Total extraction budget across fallback providers (`>= PROVIDER_TIMEOUT_MS`) |
-| `MAX_RESPONSE_BYTES` | `1048576` | Max outgoing response payload size in bytes (1 MB default, max 4 MB) |
+| `MAX_RESPONSE_BYTES` | `1048576` | Max outgoing JSON response payload size in bytes (1 MB default, max 4 MB) |
+| `MAX_STREAM_BYTES` | `18874368` | Max audio stream size in bytes (18 MB default, max 20 MB for Netlify Functions) |
 | `DISABLED_PROVIDERS` | `""` | Comma-separated provider IDs (`spotisaver` or `spotify:spotisaver`) |
 | `CACHE_TTL_MS` | `0` | Optional in-memory cache TTL in ms (`0` disables; max `300000`, clamped to JWT `exp`) |
 | `LYRICS_ENABLED` | `true` | Enable best-effort LRCLIB synced lyrics enrichment on Spotify audio endpoints |
@@ -205,6 +206,17 @@ Lists all registered platform modules and their active extraction methods:
 - `GET /api/spotify/track?url=<SPOTIFY_URL>` — Extracts track metadata, audio download URLs, and optional timestamped `lyrics` from LRCLIB (`?lyrics=false` to skip).
 - `GET /api/spotify/download?url=<SPOTIFY_URL>` — Returns resolved audio URLs (`primaryDownload` + `downloads`) and optional timestamped `lyrics` (`lines` with `time`, `startTime`, `endTime`, `text`, plus `rawLrc`) without server-side file buffering.
 
+### Unified Play & Audio Stream Endpoints (Discord Bot Ready)
+
+- `GET /api/play?q=<URL_OR_SONG_QUERY>` (aliases: `url`, `query`) — Accepts a Spotify track link, YouTube link, or `"title + artist"` text query. Returns track metadata (`title`, `artist`, `album`, `thumbnail`, `duration`), playable `audio` info (`url`, `quality`, `mimeType`, `streamPath`), and optional timestamped `lyrics`.
+- `GET /api/audio/stream?q=<URL_OR_SONG_QUERY>` — Streams the validated MP3 audio directly (`ReadableStream`, `audio/mpeg`, `Content-Disposition: attachment`) without buffering the entire file in memory (capped at `MAX_STREAM_BYTES`, 20 MB max for Netlify Functions streaming).
+
+### YouTube Audio Endpoints (`/api/youtube/*`)
+
+- `GET /api/youtube/methods` — Lists active YouTube audio methods (`ytmp3gg`, `ytmp3`).
+- `GET /api/youtube/media?url=<YOUTUBE_URL>` — Extracts YouTube audio metadata and MP3 download URLs.
+- `GET /api/youtube/download?url=<YOUTUBE_URL>` — Returns `primaryDownload` + `downloads`.
+
 ### Lyrics Endpoint (`/api/lyrics`)
 
 - `GET /api/lyrics?track=<TITLE>&artist=<ARTIST>&duration=<SECONDS>` — Searches LRCLIB directly for synced LRC (or plain) lyrics.
@@ -226,10 +238,12 @@ Lists all registered platform modules and their active extraction methods:
 | Code | HTTP Status | Meaning |
 | --- | --- | --- |
 | `INVALID_URL` | `400` | Missing, empty, oversized, or malformed `url` query parameter |
+| `INVALID_QUERY` | `400` | Missing, empty, or oversized search query `q` |
 | `INVALID_PLATFORM_URL` | `400` | URL violates platform domain/HTTPS/SSRF rules |
 | `INVALID_SPOTIFY_URL` | `400` | Invalid Spotify domain, protocol, or non-track resource |
 | `INVALID_TIKTOK_URL` | `400` | Invalid TikTok domain, protocol, or unsupported path |
 | `INVALID_INSTAGRAM_URL` | `400` | Invalid Instagram domain, protocol, or non-post/reel/tv URL |
+| `INVALID_YOUTUBE_URL` | `400` | Invalid YouTube domain, protocol, or unsupported video path |
 | `INVALID_API_KEY` | `401` | Missing or invalid `x-api-key` header when `API_AUTH_ENABLED=true` |
 | `NOT_FOUND` | `404` | Unknown API route |
 | `PAYLOAD_TOO_LARGE` | `413` | Serialized response exceeds `MAX_RESPONSE_BYTES` |
