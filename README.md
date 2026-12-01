@@ -12,8 +12,10 @@ Designed with a reusable `src/core/` extraction, validation, caching, timeout, a
   - `parseSafePlatformUrl` & `isSafeExternalHttpsUrl`: Strict HTTPS allowlist validation, SSRF protection (blocks `localhost`, loopback, link-local, and private IP ranges), and synthetic non-download URL filtering.
   - `BoundedExtractionCache`: Bounded in-memory TTL cache with automatic JWT `exp` clamping.
 - **Modular Platform Registry (`src/modules/index.ts`)**:
-  - Currently ships with **Spotify** (`spotidown` → `spotmate` → `soundloaders` → `spotisaver`).
-  - Adding TikTok, Instagram, or other Scrapr platforms only requires adding a new folder under `src/modules/<platform>/` and registering it in [src/modules/index.ts](src/modules/index.ts).
+  - **Spotify** (`/api/spotify/*`): `spotidown` → `spotmate` → `soundloaders` → `spotisaver`
+  - **TikTok** (`/api/tiktok/*`): `snaptik` → `tiktokio` → `tikdownloader` → `ssstik`
+  - **Instagram** (`/api/instagram/*`): `indown` → `snapsave` → `direct`
+  - Adding other Scrapr platforms only requires adding a folder under `src/modules/<platform>/` and registering it in [src/modules/index.ts](src/modules/index.ts).
 - **Security & Reliability**:
   - Optional constant-time `x-api-key` authentication (`API_AUTH_ENABLED`) automatically applied to all registered platform routes.
   - Bounded in-memory rate limiting with `X-RateLimit-*`, `Retry-After`, and Netlify `x-nf-client-connection-ip` support.
@@ -58,6 +60,10 @@ api_downloader/
 │   │   ├── error.middleware.ts         # Error sanitizer, request logger, response size guard
 │   │   └── rate-limit.middleware.ts    # Bounded fixed-window rate limiter
 │   ├── modules/
+│   │   ├── instagram/                  # Instagram post/reel/TV extraction module
+│   │   │   ├── index.ts
+│   │   │   ├── instagram.providers.ts
+│   │   │   └── instagram.validator.ts
 │   │   ├── spotify/                    # Spotify track extraction module
 │   │   │   ├── index.ts
 │   │   │   ├── spotify.controller.ts
@@ -65,6 +71,10 @@ api_downloader/
 │   │   │   ├── spotify.routes.ts
 │   │   │   ├── spotify.service.ts
 │   │   │   └── spotify.validator.ts
+│   │   ├── tiktok/                     # TikTok video/photo/shortlink module
+│   │   │   ├── index.ts
+│   │   │   ├── tiktok.providers.ts
+│   │   │   └── tiktok.validator.ts
 │   │   └── index.ts                    # Central platform module registry
 │   ├── types/
 │   │   └── scrapr.d.ts                 # Ambient module declaration for @coflyn/scrapr
@@ -160,6 +170,16 @@ Lists all registered platform modules and their active extraction methods:
       "id": "spotify",
       "basePath": "/api/spotify",
       "methods": ["spotidown", "spotmate", "soundloaders", "spotisaver"]
+    },
+    {
+      "id": "tiktok",
+      "basePath": "/api/tiktok",
+      "methods": ["snaptik", "tiktokio", "tikdownloader", "ssstik"]
+    },
+    {
+      "id": "instagram",
+      "basePath": "/api/instagram",
+      "methods": ["indown", "snapsave", "direct"]
     }
   ]
 }
@@ -171,6 +191,18 @@ Lists all registered platform modules and their active extraction methods:
 - `GET /api/spotify/track?url=<SPOTIFY_URL>` — Extracts track metadata and normalized audio download URLs.
 - `GET /api/spotify/download?url=<SPOTIFY_URL>` — Returns resolved audio URLs (`primaryDownload` + `downloads`) without server-side file buffering.
 
+### TikTok Endpoints (`/api/tiktok/*`)
+
+- `GET /api/tiktok/methods` — Lists active TikTok methods (`snaptik`, `tiktokio`, `tikdownloader`, `ssstik`).
+- `GET /api/tiktok/media?url=<TIKTOK_URL>` — Extracts video/slideshow/audio metadata and download URLs (supports `tiktok.com`, `vt.tiktok.com`, `vm.tiktok.com`, `tt.site`).
+- `GET /api/tiktok/download?url=<TIKTOK_URL>` — Returns `primaryDownload` + `downloads`.
+
+### Instagram Endpoints (`/api/instagram/*`)
+
+- `GET /api/instagram/methods` — Lists active Instagram methods (`indown`, `snapsave`, `direct`).
+- `GET /api/instagram/media?url=<INSTAGRAM_URL>` — Extracts post, reel, TV, or carousel media and download URLs (`/p/`, `/reel/`, `/reels/`, `/tv/`).
+- `GET /api/instagram/download?url=<INSTAGRAM_URL>` — Returns `primaryDownload` + `downloads`.
+
 ## Error Codes
 
 | Code | HTTP Status | Meaning |
@@ -178,6 +210,8 @@ Lists all registered platform modules and their active extraction methods:
 | `INVALID_URL` | `400` | Missing, empty, oversized, or malformed `url` query parameter |
 | `INVALID_PLATFORM_URL` | `400` | URL violates platform domain/HTTPS/SSRF rules |
 | `INVALID_SPOTIFY_URL` | `400` | Invalid Spotify domain, protocol, or non-track resource |
+| `INVALID_TIKTOK_URL` | `400` | Invalid TikTok domain, protocol, or unsupported path |
+| `INVALID_INSTAGRAM_URL` | `400` | Invalid Instagram domain, protocol, or non-post/reel/tv URL |
 | `INVALID_API_KEY` | `401` | Missing or invalid `x-api-key` header when `API_AUTH_ENABLED=true` |
 | `NOT_FOUND` | `404` | Unknown API route |
 | `PAYLOAD_TOO_LARGE` | `413` | Serialized response exceeds `MAX_RESPONSE_BYTES` |

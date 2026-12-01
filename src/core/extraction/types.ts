@@ -1,4 +1,13 @@
+import type { Hono } from "hono";
+
 export type MediaKind = "audio" | "video" | "image" | "media";
+
+export interface PlatformModule {
+  readonly id: string;
+  readonly basePath: string;
+  readonly methods: string[];
+  readonly router: Hono;
+}
 
 export interface ScraprDownloadItem {
   url?: string;
@@ -21,10 +30,15 @@ export interface ScraprTrackItem {
   track_url?: string;
 }
 
+export interface ScraprAuthorObject {
+  name?: string;
+  username?: string;
+}
+
 export interface ScraprMediaResult {
   title?: string;
   artist?: string;
-  author?: string;
+  author?: string | ScraprAuthorObject;
   album?: string;
   thumbnail?: string;
   type?: string;

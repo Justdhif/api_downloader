@@ -65,15 +65,16 @@ describe("Media Downloader API (Core + Spotify Module)", () => {
 
     const res = await app.request("/api/platforms");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      success: true,
-      platforms: [
-        {
-          id: "spotify",
-          basePath: "/api/spotify",
-          methods: ["spotidown", "spotmate"],
-        },
-      ],
+    const body = (await res.json()) as {
+      success: boolean;
+      platforms: Array<{ id: string; basePath: string; methods: string[] }>;
+    };
+    expect(body.success).toBe(true);
+    expect(body.platforms.map((p) => p.id)).toEqual(["spotify", "tiktok", "instagram"]);
+    expect(body.platforms[0]).toEqual({
+      id: "spotify",
+      basePath: "/api/spotify",
+      methods: ["spotidown", "spotmate"],
     });
   });
 

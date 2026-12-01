@@ -1,7 +1,9 @@
 import type { AppEnv } from "../config/env.js";
-import type { MediaProvider } from "../core/extraction/types.js";
+import type { MediaProvider, PlatformModule } from "../core/extraction/types.js";
 import type { AppLogger } from "../utils/logger.js";
-import { createSpotifyModule, type PlatformModule } from "./spotify/index.js";
+import { createInstagramModule } from "./instagram/index.js";
+import { createSpotifyModule } from "./spotify/index.js";
+import { createTikTokModule } from "./tiktok/index.js";
 
 export type { PlatformModule };
 
@@ -13,7 +15,7 @@ export interface CreateModulesOptions {
 
 /**
  * Central platform module registry.
- * Add new platform modules (e.g. tiktok, instagram, youtube) here to expose `/api/<platform>/*`.
+ * Registers Spotify, TikTok, and Instagram extraction modules under `/api/<platform>/*`.
  */
 export function createPlatformModules(options: CreateModulesOptions): PlatformModule[] {
   return [
@@ -21,6 +23,16 @@ export function createPlatformModules(options: CreateModulesOptions): PlatformMo
       env: options.env,
       logger: options.logger,
       providers: options.providerOverrides?.spotify,
+    }),
+    createTikTokModule({
+      env: options.env,
+      logger: options.logger,
+      providers: options.providerOverrides?.tiktok,
+    }),
+    createInstagramModule({
+      env: options.env,
+      logger: options.logger,
+      providers: options.providerOverrides?.instagram,
     }),
   ];
 }

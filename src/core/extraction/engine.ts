@@ -13,7 +13,7 @@ import type {
 import { isSafeExternalHttpsUrl } from "./url-safety.js";
 
 const IMAGE_TYPES = new Set(["image", "photo", "cover", "thumbnail"]);
-const AUDIO_TYPES = new Set(["audio", "mp3", "m4a", "flac", "ogg", "wav", "aac"]);
+const AUDIO_TYPES = new Set(["audio", "music", "mp3", "m4a", "flac", "ogg", "wav", "aac"]);
 const VIDEO_TYPES = new Set(["video", "mp4", "webm", "mov"]);
 const IMAGE_FILE_EXT_REGEX = /\.(?:jpg|jpeg|png|webp|gif|svg)(?:\?.*)?$/i;
 
@@ -75,6 +75,35 @@ function cleanOptionalString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function cleanAuthor(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    return cleanOptionalString(value);
+  }
+  if (value && typeof value === "object") {
+    const obj = value as { name?: unknown; username?: unknown };
+    return cleanOptionalString(obj.name) ?? cleanOptionalString(obj.username);
+  }
+  return undefined;
+}
+
+function inferMediaKind(
+  downloads: readonly NormalizedDownload[],
+  fallbackKind: MediaKind,
+): MediaKind {
+  if (fallbackKind !== "media") {
+    return fallbackKind;
+  }
+
+  const hasVideo = downloads.some((d) => VIDEO_TYPES.has(d.type));
+  const hasImage = downloads.some((d) => IMAGE_TYPES.has(d.type));
+  const hasAudio = downloads.some((d) => AUDIO_TYPES.has(d.type));
+
+  if (hasVideo && !hasImage) return "video";
+  if (hasImage && !hasVideo) return "image";
+  if (hasAudio && !hasVideo && !hasImage) return "audio";
+  return "media";
+}
+
 /**
  * Validates and normalizes a raw Scrapr response across media types without fabricating fields.
  */
@@ -111,7 +140,7 @@ export function normalizeMediaResponse(
   }
 
   const normalizedData: NormalizedMediaData = {
-    type: options.mediaKind,
+    type: inferMediaKind(downloads, options.mediaKind),
     downloads,
   };
 
@@ -121,7 +150,7 @@ export function normalizeMediaResponse(
   const artist = cleanOptionalString(result.artist);
   if (artist) normalizedData.artist = artist;
 
-  const author = cleanOptionalString(result.author);
+  const author = cleanAuthor(result.author);
   if (author) normalizedData.author = author;
 
   const album = cleanOptionalString(result.album);

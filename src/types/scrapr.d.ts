@@ -11,7 +11,7 @@ declare module "@coflyn/scrapr" {
   export interface ScraprRawResult {
     title?: string;
     artist?: string;
-    author?: string;
+    author?: string | { name?: string; username?: string };
     album?: string;
     thumbnail?: string;
     type?: string;
