@@ -1,0 +1,49 @@
+{
+  "name": "spotify-downloader-api",
+  "version": "1.0.0",
+  "description": "Modular Spotify Downloader REST API powered by @coflyn/scrapr and Hono, deployable to Netlify Functions.",
+  "type": "module",
+  "main": "dist/src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "keywords": [
+    "spotify",
+    "downloader",
+    "rest-api",
+    "hono",
+    "netlify",
+    "scrapr",
+    "typescript"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@coflyn/scrapr": "^1.4.1",
+    "@hono/node-server": "^2.1.11",
+    "axios": "^1.21.1",
+    "dotenv": "^18.0.10",
+    "hono": "^4.13.23",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@netlify/functions": "^6.1.2",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
