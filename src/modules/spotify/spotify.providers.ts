@@ -1,77 +1,31 @@
 import scrapr from "@coflyn/scrapr";
-import {
-  SPOTIFY_PROVIDER_NAMES,
-  type SpotifyProviderName,
-} from "../../config/env.js";
-import { ProviderTimeoutError } from "../../utils/errors.js";
-import type {
-  ScraprSpotifyResponse,
-  ScraprSpotifyScraper,
-  SpotifyProvider,
-} from "./spotify.types.js";
+import { createScraprProviders } from "../../core/extraction/providers.js";
+import type { MediaProvider } from "../../core/extraction/types.js";
 
-const SCRAPER_MAP: Record<SpotifyProviderName, ScraprSpotifyScraper> = {
-  spotisaver: scrapr.spotify.spotisaver,
-  spotidown: scrapr.spotify.spotidown,
-  spotmate: scrapr.spotify.spotmate,
-  soundloaders: scrapr.spotify.soundloaders,
-};
+export const SPOTIFY_PROVIDER_NAMES = [
+  "spotidown",
+  "spotmate",
+  "soundloaders",
+  "spotisaver",
+] as const;
+
+export type SpotifyProviderName = (typeof SPOTIFY_PROVIDER_NAMES)[number];
 
 /**
- * Executes an async operation with a hard timeout, always clearing the timer on completion.
- */
-export async function executeWithTimeout<T>(
-  operation: () => Promise<T>,
-  providerName: string,
-  timeoutMs: number,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    return await Promise.race([
-      operation(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new ProviderTimeoutError(providerName, timeoutMs));
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
-}
-
-export class ScraprSpotifyProvider implements SpotifyProvider {
-  public readonly name: SpotifyProviderName;
-  public readonly enabled: boolean;
-  private readonly scraper: ScraprSpotifyScraper;
-
-  constructor(
-    name: SpotifyProviderName,
-    enabled: boolean,
-    scraper: ScraprSpotifyScraper,
-  ) {
-    this.name = name;
-    this.enabled = enabled;
-    this.scraper = scraper;
-  }
-
-  async extract(canonicalUrl: string): Promise<ScraprSpotifyResponse> {
-    return this.scraper(canonicalUrl);
-  }
-}
-
-/**
- * Creates the ordered provider abstraction layer:
+ * Creates the ordered Spotify provider abstraction layer:
  * 1. spotidown -> 2. spotmate -> 3. soundloaders -> 4. spotisaver
  */
-export function createDefaultSpotifyProviders(
-  disabledProviders: readonly SpotifyProviderName[] = [],
-): SpotifyProvider[] {
-  const disabledSet = new Set(disabledProviders);
-  return SPOTIFY_PROVIDER_NAMES.map(
-    (name) => new ScraprSpotifyProvider(name, !disabledSet.has(name), SCRAPER_MAP[name]),
+export function createSpotifyProviders(
+  disabledProviders: readonly string[] = [],
+): MediaProvider[] {
+  return createScraprProviders(
+    "spotify",
+    [
+      { name: "spotidown", scraper: scrapr.spotify.spotidown },
+      { name: "spotmate", scraper: scrapr.spotify.spotmate },
+      { name: "soundloaders", scraper: scrapr.spotify.soundloaders },
+      { name: "spotisaver", scraper: scrapr.spotify.spotisaver },
+    ],
+    disabledProviders,
   );
 }

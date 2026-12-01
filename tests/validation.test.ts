@@ -1,20 +1,45 @@
 import { describe, expect, it } from "vitest";
 import { parseEnv } from "../src/config/env.js";
+import { createScraprProviders } from "../src/core/extraction/providers.js";
 import {
   extractJwtExpiryMs,
   isSafeExternalHttpsUrl,
-  validateSpotifyTrackUrl,
-} from "../src/modules/spotify/spotify.validator.js";
+  parseSafePlatformUrl,
+} from "../src/core/extraction/url-safety.js";
+import { validateSpotifyTrackUrl } from "../src/modules/spotify/spotify.validator.js";
 import { AppError } from "../src/utils/errors.js";
 
-describe("Spotify URL Validation & SSRF Protection", () => {
+describe("Core URL Safety & Spotify URL Validation", () => {
   const validTrackId = "4cOdK2wGLETKBW3PvgPWqT";
+
+  it("validates allowed platform hosts via parseSafePlatformUrl", () => {
+    const parsed = parseSafePlatformUrl("https://www.tiktok.com/@user/video/123", {
+      allowedHosts: ["www.tiktok.com", "vt.tiktok.com"],
+      platformLabel: "TikTok",
+    });
+    expect(parsed.hostname).toBe("www.tiktok.com");
+  });
+
+  it("rejects disallowed hosts in parseSafePlatformUrl with INVALID_PLATFORM_URL", () => {
+    try {
+      parseSafePlatformUrl("https://evil.com/video/123", {
+        allowedHosts: ["www.tiktok.com"],
+        platformLabel: "TikTok",
+      });
+      expect.fail("Expected rejection");
+    } catch (err) {
+      expect(err).toBeInstanceOf(AppError);
+      expect((err as AppError).code).toBe("INVALID_PLATFORM_URL");
+      expect((err as AppError).statusCode).toBe(400);
+    }
+  });
 
   it("accepts a standard open.spotify.com track URL and strips query parameters", () => {
     const result = validateSpotifyTrackUrl(
       `https://open.spotify.com/track/${validTrackId}?si=abc123&utm_source=copy`,
     );
     expect(result).toEqual({
+      id: validTrackId,
       trackId: validTrackId,
       canonicalUrl: `https://open.spotify.com/track/${validTrackId}`,
     });
@@ -30,6 +55,7 @@ describe("Spotify URL Validation & SSRF Protection", () => {
   it("accepts valid Spotify track URIs and canonicalizes them to HTTPS URLs", () => {
     const result = validateSpotifyTrackUrl(`spotify:track:${validTrackId}`);
     expect(result).toEqual({
+      id: validTrackId,
       trackId: validTrackId,
       canonicalUrl: `https://open.spotify.com/track/${validTrackId}`,
     });
@@ -116,6 +142,25 @@ describe("Spotify URL Validation & SSRF Protection", () => {
     expect(extractJwtExpiryMs(fakeJwtUrl)).toBe(expSeconds * 1000);
     expect(extractJwtExpiryMs("https://dl.example.com/file.mp3")).toBeUndefined();
   });
+
+  it("supports global and platform-scoped provider disabling", () => {
+    const noop = async () => ({ status: false });
+    const providers = createScraprProviders(
+      "tiktok",
+      [
+        { name: "snaptik", scraper: noop },
+        { name: "savetik", scraper: noop },
+        { name: "ssstik", scraper: noop },
+      ],
+      ["savetik", "tiktok:ssstik", "spotify:snaptik"],
+    );
+
+    expect(providers.map((p) => ({ name: p.name, enabled: p.enabled }))).toEqual([
+      { name: "snaptik", enabled: true },
+      { name: "savetik", enabled: false },
+      { name: "ssstik", enabled: false },
+    ]);
+  });
 });
 
 describe("Environment Validation", () => {
@@ -140,10 +185,15 @@ describe("Environment Validation", () => {
     ).toThrow(/API_KEY/);
   });
 
-  it("fails validation for unknown DISABLED_PROVIDERS or invalid CORS_ORIGIN", () => {
+  it("supports platform-scoped DISABLED_PROVIDERS and rejects invalid characters or CORS_ORIGIN", () => {
+    const valid = parseEnv({
+      DISABLED_PROVIDERS: "spotisaver, tiktok:savetik",
+    });
+    expect(valid.DISABLED_PROVIDERS).toEqual(["spotisaver", "tiktok:savetik"]);
+
     expect(() =>
       parseEnv({
-        DISABLED_PROVIDERS: "unknown_provider",
+        DISABLED_PROVIDERS: "bad provider!",
       }),
     ).toThrow(/DISABLED_PROVIDERS/);
 

@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { parseEnv, type AppEnv } from "../src/config/env.js";
-import type {
-  ScraprSpotifyResponse,
-  SpotifyProvider,
-} from "../src/modules/spotify/spotify.types.js";
+import type { MediaProvider, ScraprMediaResponse } from "../src/core/extraction/types.js";
 import { createLogger } from "../src/utils/logger.js";
 
 const VALID_TRACK_URL = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
@@ -24,10 +21,10 @@ function makeTestEnv(overrides: Record<string, string | undefined> = {}): AppEnv
 }
 
 function makeProvider(
-  name: SpotifyProvider["name"],
-  impl: (url: string) => Promise<ScraprSpotifyResponse>,
+  name: string,
+  impl: (url: string) => Promise<ScraprMediaResponse>,
   enabled = true,
-): SpotifyProvider {
+): MediaProvider {
   return {
     name,
     enabled,
@@ -35,7 +32,7 @@ function makeProvider(
   };
 }
 
-describe("Spotify Downloader API", () => {
+describe("Media Downloader API (Core + Spotify Module)", () => {
   const silentLogger = createLogger("silent");
 
   it("GET /api/health returns running status and security headers", async () => {
@@ -50,16 +47,42 @@ describe("Spotify Downloader API", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.json()).toEqual({
       success: true,
-      message: "Spotify Downloader API is running",
+      message: "Media Downloader API is running",
+    });
+  });
+
+  it("GET /api/platforms lists registered platform modules and methods", async () => {
+    const providers = [
+      makeProvider("spotidown", async () => ({ status: false })),
+      makeProvider("spotmate", async () => ({ status: false })),
+    ];
+
+    const app = createApp({
+      env: makeTestEnv(),
+      logger: silentLogger,
+      providers,
+    });
+
+    const res = await app.request("/api/platforms");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      success: true,
+      platforms: [
+        {
+          id: "spotify",
+          basePath: "/api/spotify",
+          methods: ["spotidown", "spotmate"],
+        },
+      ],
     });
   });
 
   it("GET /api/spotify/methods returns enabled providers in order", async () => {
     const providers = [
-      makeProvider("spotisaver", async () => ({ status: false })),
       makeProvider("spotidown", async () => ({ status: false }), false),
       makeProvider("spotmate", async () => ({ status: false })),
       makeProvider("soundloaders", async () => ({ status: false })),
+      makeProvider("spotisaver", async () => ({ status: false })),
     ];
 
     const app = createApp({
@@ -72,12 +95,12 @@ describe("Spotify Downloader API", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       success: true,
-      methods: ["spotisaver", "spotmate", "soundloaders"],
+      methods: ["spotmate", "soundloaders", "spotisaver"],
     });
   });
 
   it("enforces API key authentication when API_AUTH_ENABLED is true", async () => {
-    const provider = makeProvider("spotisaver", async () => ({
+    const provider = makeProvider("spotidown", async () => ({
       status: true,
       result: {
         title: "Track Title",
@@ -94,7 +117,6 @@ describe("Spotify Downloader API", () => {
       providers: [provider],
     });
 
-    // Missing API key
     const missingRes = await app.request(`/api/spotify/track?url=${encodeURIComponent(VALID_TRACK_URL)}`);
     expect(missingRes.status).toBe(401);
     expect(await missingRes.json()).toEqual({
@@ -105,20 +127,18 @@ describe("Spotify Downloader API", () => {
       },
     });
 
-    // Wrong API key
     const wrongRes = await app.request(`/api/spotify/track?url=${encodeURIComponent(VALID_TRACK_URL)}`, {
       headers: { "x-api-key": "wrong-key" },
     });
     expect(wrongRes.status).toBe(401);
 
-    // Valid API key
     const okRes = await app.request(`/api/spotify/track?url=${encodeURIComponent(VALID_TRACK_URL)}`, {
       headers: { "x-api-key": "super-secret-test-key" },
     });
     expect(okRes.status).toBe(200);
     const body = await okRes.json();
     expect(body.success).toBe(true);
-    expect(body.provider).toBe("spotisaver");
+    expect(body.provider).toBe("spotidown");
   });
 
   it("enforces rate limiting and returns 429 RATE_LIMITED with headers", async () => {
@@ -215,7 +235,6 @@ describe("Spotify Downloader API", () => {
       throw new Error("Socket hang up");
     });
 
-    // Simulates Scrapr spotmate returning synthetic spotimate.app/action placeholder
     const spotmate = makeProvider("spotmate", async () => ({
       status: true,
       result: {
@@ -276,18 +295,17 @@ describe("Spotify Downloader API", () => {
 
     const res = await app.request(`/api/spotify/track?url=${encodeURIComponent(VALID_TRACK_URL)}`);
     expect(res.status).toBe(502);
-    const body = await res.json();
-    expect(body).toEqual({
+    expect(await res.json()).toEqual({
       success: false,
       error: {
         code: "EXTRACTION_FAILED",
-        message: "Unable to extract audio from this Spotify URL",
+        message: "Unable to extract media from this Spotify URL",
       },
     });
   });
 
   it("returns 504 PROVIDER_TIMEOUT when all providers time out", async () => {
-    const slowProvider = makeProvider("spotisaver", async () => {
+    const slowProvider = makeProvider("spotidown", async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
       return { status: true, result: { downloads: [{ url: "https://cdn.example.com/a.mp3" }] } };
     });
@@ -350,7 +368,7 @@ describe("Spotify Downloader API", () => {
 
   it("enforces MAX_RESPONSE_BYTES payload limit", async () => {
     const bigTitle = "A".repeat(2000);
-    const provider = makeProvider("spotisaver", async () => ({
+    const provider = makeProvider("spotidown", async () => ({
       status: true,
       result: {
         title: bigTitle,

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { getEnv, type AppEnv } from "./config/env.js";
+import type { MediaProvider } from "./core/extraction/types.js";
 import { createAuthMiddleware } from "./middlewares/auth.middleware.js";
 import {
   createErrorHandler,
@@ -11,12 +12,7 @@ import {
   notFoundHandler,
 } from "./middlewares/error.middleware.js";
 import { createRateLimitMiddleware } from "./middlewares/rate-limit.middleware.js";
-import { SpotifyController } from "./modules/spotify/spotify.controller.js";
-import { SpotifyExtractionEngine } from "./modules/spotify/spotify.engine.js";
-import { createDefaultSpotifyProviders } from "./modules/spotify/spotify.providers.js";
-import { createSpotifyRoutes } from "./modules/spotify/spotify.routes.js";
-import { SpotifyService } from "./modules/spotify/spotify.service.js";
-import type { SpotifyProvider } from "./modules/spotify/spotify.types.js";
+import { createPlatformModules } from "./modules/index.js";
 import { createLogger, type AppLogger } from "./utils/logger.js";
 
 const DEFAULT_AXIOS_MAX_CONTENT_BYTES = 5 * 1024 * 1024; // 5 MB safety cap for upstream HTML/JSON
@@ -24,7 +20,8 @@ const DEFAULT_AXIOS_MAX_CONTENT_BYTES = 5 * 1024 * 1024; // 5 MB safety cap for 
 export interface CreateAppOptions {
   env?: AppEnv;
   logger?: AppLogger;
-  providers?: readonly SpotifyProvider[];
+  providers?: readonly MediaProvider[];
+  providerOverrides?: Partial<Record<string, readonly MediaProvider[]>>;
 }
 
 export function createApp(options: CreateAppOptions = {}): Hono {
@@ -36,18 +33,16 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   axios.defaults.maxContentLength = DEFAULT_AXIOS_MAX_CONTENT_BYTES;
   axios.defaults.maxBodyLength = DEFAULT_AXIOS_MAX_CONTENT_BYTES;
 
-  const providers =
-    options.providers ?? createDefaultSpotifyProviders(env.DISABLED_PROVIDERS);
+  const providerOverrides: Partial<Record<string, readonly MediaProvider[]>> = {
+    ...options.providerOverrides,
+    ...(options.providers ? { spotify: options.providers } : {}),
+  };
 
-  const engine = new SpotifyExtractionEngine({
-    providers,
-    providerTimeoutMs: env.PROVIDER_TIMEOUT_MS,
-    extractionTimeoutMs: env.EXTRACTION_TIMEOUT_MS,
+  const modules = createPlatformModules({
+    env,
     logger,
+    providerOverrides,
   });
-
-  const spotifyService = new SpotifyService(engine, env.CACHE_TTL_MS);
-  const spotifyController = new SpotifyController(spotifyService);
 
   const app = new Hono();
 
@@ -75,7 +70,21 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     return c.json(
       {
         success: true,
-        message: "Spotify Downloader API is running",
+        message: "Media Downloader API is running",
+      },
+      200,
+    );
+  });
+
+  app.get("/api/platforms", (c) => {
+    return c.json(
+      {
+        success: true,
+        platforms: modules.map((mod) => ({
+          id: mod.id,
+          basePath: mod.basePath,
+          methods: mod.methods,
+        })),
       },
       200,
     );
@@ -86,8 +95,10 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     apiKey: env.API_KEY,
   });
 
-  app.use("/api/spotify/*", authMiddleware);
-  app.route("/api/spotify", createSpotifyRoutes(spotifyController));
+  for (const mod of modules) {
+    app.use(`${mod.basePath}/*`, authMiddleware);
+    app.route(mod.basePath, mod.router);
+  }
 
   app.onError(createErrorHandler(logger));
   app.notFound(notFoundHandler);

@@ -1,5 +1,6 @@
 export type ErrorCode =
   | "INVALID_URL"
+  | "INVALID_PLATFORM_URL"
   | "INVALID_SPOTIFY_URL"
   | "INVALID_API_KEY"
   | "RATE_LIMITED"

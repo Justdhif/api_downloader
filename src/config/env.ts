@@ -3,14 +3,7 @@ import { resolve } from "node:path";
 import dotenv from "dotenv";
 import { z } from "zod";
 
-export const SPOTIFY_PROVIDER_NAMES = [
-  "spotidown",
-  "spotmate",
-  "soundloaders",
-  "spotisaver",
-] as const;
-
-export type SpotifyProviderName = (typeof SPOTIFY_PROVIDER_NAMES)[number];
+const PROVIDER_IDENTIFIER_REGEX = /^[a-z0-9:_-]+$/;
 
 const booleanStringSchema = z
   .enum(["true", "false"])
@@ -80,11 +73,11 @@ const rawEnvSchema = z
       .filter((item) => item.length > 0);
 
     for (const item of disabledRaw) {
-      if (!SPOTIFY_PROVIDER_NAMES.includes(item as SpotifyProviderName)) {
+      if (!PROVIDER_IDENTIFIER_REGEX.test(item)) {
         ctx.addIssue({
           code: "custom",
           path: ["DISABLED_PROVIDERS"],
-          message: `Unknown provider "${item}" in DISABLED_PROVIDERS`,
+          message: `Invalid provider identifier "${item}" in DISABLED_PROVIDERS`,
         });
       }
     }
@@ -102,7 +95,7 @@ export interface AppEnv {
   PROVIDER_TIMEOUT_MS: number;
   EXTRACTION_TIMEOUT_MS: number;
   MAX_RESPONSE_BYTES: number;
-  DISABLED_PROVIDERS: SpotifyProviderName[];
+  DISABLED_PROVIDERS: string[];
   CACHE_TTL_MS: number;
 }
 
@@ -153,9 +146,7 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     new Set(
       data.DISABLED_PROVIDERS.split(",")
         .map((item) => item.trim().toLowerCase())
-        .filter((item): item is SpotifyProviderName =>
-          SPOTIFY_PROVIDER_NAMES.includes(item as SpotifyProviderName),
-        ),
+        .filter((item) => item.length > 0),
     ),
   );
 

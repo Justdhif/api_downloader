@@ -1,55 +1,70 @@
 declare module "@coflyn/scrapr" {
-  export interface ScraprSpotifyDownload {
+  export interface ScraprRawDownload {
     url?: string;
     type?: string;
     quality?: string;
     title?: string;
+    thumbnail?: string;
     trackIndex?: number;
   }
 
-  export interface ScraprSpotifyTrackItem {
-    index?: number;
-    id?: string;
+  export interface ScraprRawResult {
     title?: string;
     artist?: string;
-    album?: string;
-    duration?: number;
-    thumbnail?: string;
-    track_url?: string;
-  }
-
-  export interface ScraprSpotifyResult {
-    title?: string;
-    artist?: string;
+    author?: string;
     album?: string;
     thumbnail?: string;
     type?: string;
     trackCount?: number;
-    downloads?: ScraprSpotifyDownload[];
-    tracks?: ScraprSpotifyTrackItem[];
+    downloads?: ScraprRawDownload[];
     getAudioBuffer?: (trackIndex?: number) => Promise<Buffer>;
   }
 
-  export interface ScraprSpotifyResponse {
+  export interface ScraprRawResponse {
     status: boolean;
-    result?: ScraprSpotifyResult;
+    result?: ScraprRawResult;
     message?: string;
   }
 
-  export type ScraprSpotifyScraper = (url: string) => Promise<ScraprSpotifyResponse>;
-
-  export interface ScraprSpotifyModule {
-    spotisaver: ScraprSpotifyScraper;
-    spotidown: ScraprSpotifyScraper;
-    spotmate: ScraprSpotifyScraper;
-    soundloaders: ScraprSpotifyScraper;
-  }
+  export type ScraprPlatformScraper = (url: string) => Promise<ScraprRawResponse>;
 
   export interface ScraprModule {
-    spotify: ScraprSpotifyModule;
+    spotify: {
+      spotisaver: ScraprPlatformScraper;
+      spotidown: ScraprPlatformScraper;
+      spotmate: ScraprPlatformScraper;
+      soundloaders: ScraprPlatformScraper;
+    };
+    tiktok: {
+      snaptik: ScraprPlatformScraper;
+      tiktokio: ScraprPlatformScraper;
+      savetik: ScraprPlatformScraper;
+      ssstik: ScraprPlatformScraper;
+      tikdownloader: ScraprPlatformScraper;
+    };
+    instagram: {
+      indown: ScraprPlatformScraper;
+      snapinsta: ScraprPlatformScraper;
+      snapsave: ScraprPlatformScraper;
+      direct: ScraprPlatformScraper;
+    };
+    youtube: {
+      ytmp3: ScraprPlatformScraper;
+      ytmp3gg: ScraprPlatformScraper;
+      playlist: ScraprPlatformScraper;
+    };
+    twitter: {
+      direct: ScraprPlatformScraper;
+      tweeload: ScraprPlatformScraper;
+      tvd: ScraprPlatformScraper;
+      savetwt: ScraprPlatformScraper;
+    };
+    soundcloud: {
+      klickaud: ScraprPlatformScraper;
+      direct: ScraprPlatformScraper;
+    };
   }
 
   const scrapr: ScraprModule;
   export default scrapr;
-  export const spotify: ScraprSpotifyModule;
 }

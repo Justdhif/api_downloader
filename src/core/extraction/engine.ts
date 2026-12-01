@@ -1,21 +1,31 @@
 import { AppError, ProviderTimeoutError } from "../../utils/errors.js";
 import type { AppLogger } from "../../utils/logger.js";
-import { executeWithTimeout } from "./spotify.providers.js";
+import { executeWithTimeout } from "./timeout.js";
 import type {
+  MediaExtractionResult,
+  MediaKind,
+  MediaProvider,
   NormalizedDownload,
-  NormalizedTrackData,
-  ScraprSpotifyDownload,
-  ScraprSpotifyResponse,
-  SpotifyExtractionResult,
-  SpotifyProvider,
-} from "./spotify.types.js";
-import { isSafeExternalHttpsUrl } from "./spotify.validator.js";
+  NormalizedMediaData,
+  ScraprDownloadItem,
+  ScraprMediaResponse,
+} from "./types.js";
+import { isSafeExternalHttpsUrl } from "./url-safety.js";
 
 const IMAGE_TYPES = new Set(["image", "photo", "cover", "thumbnail"]);
-const ALLOWED_AUDIO_TYPES = new Set(["audio", "mp3", "m4a", "flac", "ogg", "wav", "aac"]);
+const AUDIO_TYPES = new Set(["audio", "mp3", "m4a", "flac", "ogg", "wav", "aac"]);
+const VIDEO_TYPES = new Set(["video", "mp4", "webm", "mov"]);
 const IMAGE_FILE_EXT_REGEX = /\.(?:jpg|jpeg|png|webp|gif|svg)(?:\?.*)?$/i;
 
-function normalizeDownloadItem(raw: ScraprSpotifyDownload): NormalizedDownload | null {
+export interface NormalizationOptions {
+  mediaKind: MediaKind;
+  audioOnly?: boolean;
+}
+
+function normalizeDownloadItem(
+  raw: ScraprDownloadItem,
+  options: NormalizationOptions,
+): NormalizedDownload | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
@@ -27,23 +37,36 @@ function normalizeDownloadItem(raw: ScraprSpotifyDownload): NormalizedDownload |
   const rawType = typeof raw.type === "string" ? raw.type.trim().toLowerCase() : "";
   const rawQuality = typeof raw.quality === "string" ? raw.quality.trim() : "";
 
-  if (IMAGE_TYPES.has(rawType) || rawQuality.toLowerCase().includes("cover")) {
+  if (options.audioOnly) {
+    if (IMAGE_TYPES.has(rawType) || rawQuality.toLowerCase().includes("cover")) {
+      return null;
+    }
+    if (rawType !== "" && !AUDIO_TYPES.has(rawType)) {
+      return null;
+    }
+    if (rawType === "" && IMAGE_FILE_EXT_REGEX.test(raw.url)) {
+      return null;
+    }
+  } else if (
+    rawType !== "" &&
+    !AUDIO_TYPES.has(rawType) &&
+    !VIDEO_TYPES.has(rawType) &&
+    !IMAGE_TYPES.has(rawType)
+  ) {
     return null;
   }
 
-  if (rawType !== "" && !ALLOWED_AUDIO_TYPES.has(rawType)) {
-    return null;
-  }
-
-  if (rawType === "" && IMAGE_FILE_EXT_REGEX.test(raw.url)) {
-    return null;
-  }
-
-  return {
+  const normalized: NormalizedDownload = {
     url: raw.url.trim(),
-    type: rawType || "audio",
+    type: rawType || options.mediaKind,
     quality: rawQuality || "unknown",
   };
+
+  if (isSafeExternalHttpsUrl(raw.thumbnail)) {
+    normalized.thumbnail = raw.thumbnail.trim();
+  }
+
+  return normalized;
 }
 
 function cleanOptionalString(value: unknown): string | undefined {
@@ -53,14 +76,17 @@ function cleanOptionalString(value: unknown): string | undefined {
 }
 
 /**
- * Validates and normalizes a raw Scrapr provider response without fabricating missing fields.
+ * Validates and normalizes a raw Scrapr response across media types without fabricating fields.
  */
-export function normalizeScraprResponse(raw: unknown): NormalizedTrackData | null {
+export function normalizeMediaResponse(
+  raw: unknown,
+  options: NormalizationOptions = { mediaKind: "media" },
+): NormalizedMediaData | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
 
-  const response = raw as Partial<ScraprSpotifyResponse>;
+  const response = raw as Partial<ScraprMediaResponse>;
   if (response.status !== true || !response.result || typeof response.result !== "object") {
     return null;
   }
@@ -73,7 +99,7 @@ export function normalizeScraprResponse(raw: unknown): NormalizedTrackData | nul
   const seenUrls = new Set<string>();
   const downloads: NormalizedDownload[] = [];
   for (const item of result.downloads) {
-    const normalized = normalizeDownloadItem(item);
+    const normalized = normalizeDownloadItem(item, options);
     if (normalized && !seenUrls.has(normalized.url)) {
       seenUrls.add(normalized.url);
       downloads.push(normalized);
@@ -84,8 +110,8 @@ export function normalizeScraprResponse(raw: unknown): NormalizedTrackData | nul
     return null;
   }
 
-  const normalizedData: NormalizedTrackData = {
-    type: "audio",
+  const normalizedData: NormalizedMediaData = {
+    type: options.mediaKind,
     downloads,
   };
 
@@ -94,6 +120,9 @@ export function normalizeScraprResponse(raw: unknown): NormalizedTrackData | nul
 
   const artist = cleanOptionalString(result.artist);
   if (artist) normalizedData.artist = artist;
+
+  const author = cleanOptionalString(result.author);
+  if (author) normalizedData.author = author;
 
   const album = cleanOptionalString(result.album);
   if (album) normalizedData.album = album;
@@ -113,40 +142,46 @@ export function normalizeScraprResponse(raw: unknown): NormalizedTrackData | nul
   return normalizedData;
 }
 
-export interface SpotifyEngineConfig {
-  providers: readonly SpotifyProvider[];
+export interface FallbackEngineConfig {
+  platform: string;
+  providers: readonly MediaProvider[];
   providerTimeoutMs: number;
   extractionTimeoutMs: number;
   logger: AppLogger;
+  normalization?: NormalizationOptions;
 }
 
 /**
- * Orchestrates controlled fallback extraction across configured Spotify providers.
+ * Generic multi-provider fallback extraction engine reusable across any media platform.
  */
-export class SpotifyExtractionEngine {
-  private readonly providers: readonly SpotifyProvider[];
+export class FallbackExtractionEngine {
+  private readonly platform: string;
+  private readonly providers: readonly MediaProvider[];
   private readonly providerTimeoutMs: number;
   private readonly extractionTimeoutMs: number;
   private readonly logger: AppLogger;
+  private readonly normalization: NormalizationOptions;
 
-  constructor(config: SpotifyEngineConfig) {
+  constructor(config: FallbackEngineConfig) {
+    this.platform = config.platform;
     this.providers = config.providers;
     this.providerTimeoutMs = config.providerTimeoutMs;
     this.extractionTimeoutMs = config.extractionTimeoutMs;
     this.logger = config.logger;
+    this.normalization = config.normalization ?? { mediaKind: "media" };
   }
 
   public getEnabledProviderNames(): string[] {
     return this.providers.filter((p) => p.enabled).map((p) => p.name);
   }
 
-  public async extract(canonicalUrl: string): Promise<SpotifyExtractionResult> {
+  public async extract(canonicalUrl: string): Promise<MediaExtractionResult> {
     const activeProviders = this.providers.filter((provider) => provider.enabled);
     if (activeProviders.length === 0) {
       throw new AppError(
         "EXTRACTION_FAILED",
         502,
-        "No Spotify extraction providers are currently enabled",
+        `No ${this.platform} extraction providers are currently enabled`,
         { expose: true },
       );
     }
@@ -160,7 +195,7 @@ export class SpotifyExtractionEngine {
       if (remainingMs <= 0) {
         timeoutCount += 1;
         this.logger.warn(
-          { provider: provider.name },
+          { platform: this.platform, provider: provider.name },
           "Skipping provider because overall extraction timeout budget was exhausted",
         );
         break;
@@ -178,33 +213,35 @@ export class SpotifyExtractionEngine {
         );
 
         const durationMs = Date.now() - startedAt;
-        const normalized = normalizeScraprResponse(rawResponse);
+        const normalized = normalizeMediaResponse(rawResponse, this.normalization);
 
         if (!normalized) {
           const providerMessage =
             rawResponse && typeof rawResponse.message === "string"
               ? rawResponse.message
-              : "Provider returned invalid or empty audio results";
+              : "Provider returned invalid or empty media results";
 
           this.logger.warn(
             {
+              platform: this.platform,
               provider: provider.name,
               durationMs,
               status: rawResponse?.status ?? false,
               reason: providerMessage,
             },
-            "Spotify provider extraction failed validation",
+            "Media provider extraction failed validation",
           );
           continue;
         }
 
         this.logger.info(
           {
+            platform: this.platform,
             provider: provider.name,
             durationMs,
             downloadCount: normalized.downloads.length,
           },
-          "Spotify provider extraction succeeded",
+          "Media provider extraction succeeded",
         );
 
         return {
@@ -220,12 +257,13 @@ export class SpotifyExtractionEngine {
 
         this.logger.warn(
           {
+            platform: this.platform,
             provider: provider.name,
             durationMs,
             timeout: isTimeout,
             reason: err instanceof Error ? err.message : "Unknown provider error",
           },
-          "Spotify provider threw an error during extraction",
+          "Media provider threw an error during extraction",
         );
       }
     }
@@ -234,7 +272,7 @@ export class SpotifyExtractionEngine {
       throw new AppError(
         "PROVIDER_TIMEOUT",
         504,
-        "All Spotify extraction providers timed out",
+        `All ${this.platform} extraction providers timed out`,
         { expose: true },
       );
     }
@@ -242,7 +280,7 @@ export class SpotifyExtractionEngine {
     throw new AppError(
       "EXTRACTION_FAILED",
       502,
-      "Unable to extract audio from this Spotify URL",
+      `Unable to extract media from this ${this.platform} URL`,
       { expose: true },
     );
   }

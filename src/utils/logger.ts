@@ -8,7 +8,7 @@ export function createLogger(
   return pino({
     level,
     base: {
-      service: "spotify-downloader-api",
+      service: "media-downloader-api",
     },
     redact: {
       paths: [

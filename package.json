@@ -1,7 +1,7 @@
 {
-  "name": "spotify-downloader-api",
+  "name": "media-downloader-api",
   "version": "1.0.0",
-  "description": "Modular Spotify Downloader REST API powered by @coflyn/scrapr and Hono, deployable to Netlify Functions.",
+  "description": "Modular multi-platform Media Downloader REST API powered by @coflyn/scrapr and Hono for Netlify Functions.",
   "type": "module",
   "main": "dist/src/server.js",
   "engines": {

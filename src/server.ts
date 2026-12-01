@@ -19,7 +19,7 @@ serve(
         nodeEnv: env.NODE_ENV,
         authEnabled: env.API_AUTH_ENABLED,
       },
-      "Spotify Downloader API listening locally",
+      "Media Downloader API listening locally",
     );
   },
 );
