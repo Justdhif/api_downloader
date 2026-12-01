@@ -33,6 +33,7 @@ export function createTikTokModule(options: CreateTikTokModuleOptions): Platform
   return {
     id: "tiktok",
     basePath: "/api/tiktok",
+    infoPath: "/media",
     methods: service.getMethods(),
     router: createMediaRoutes(service, { infoPath: "/media" }),
   };

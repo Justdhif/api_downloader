@@ -35,6 +35,7 @@ export function createSpotifyModule(options: CreateSpotifyModuleOptions): Platfo
   return {
     id: "spotify",
     basePath: "/api/spotify",
+    infoPath: "/track",
     methods: service.getMethods(),
     router: createSpotifyRoutes(controller),
   };

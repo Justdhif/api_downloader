@@ -149,6 +149,10 @@ Validated at startup via Zod in [src/config/env.ts](src/config/env.ts).
 
 ## API Endpoints
 
+### `GET /` & `GET /api`
+
+Returns API overview, authentication status (`authRequired`), core routes, and registered platforms with their endpoint templates.
+
 ### `GET /api/health`
 
 ```json

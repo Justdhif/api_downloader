@@ -39,6 +39,7 @@ export function createInstagramModule(
   return {
     id: "instagram",
     basePath: "/api/instagram",
+    infoPath: "/media",
     methods: service.getMethods(),
     router: createMediaRoutes(service, { infoPath: "/media" }),
   };

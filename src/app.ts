@@ -1,5 +1,5 @@
 import axios from "axios";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { getEnv, type AppEnv } from "./config/env.js";
@@ -64,7 +64,35 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     max: env.RATE_LIMIT_MAX,
   });
 
+  app.use("/", rateLimiter);
+  app.use("/api", rateLimiter);
   app.use("/api/*", rateLimiter);
+
+  const rootPayload = {
+    success: true,
+    name: "Media Downloader API",
+    message: "Media Downloader API is running",
+    authRequired: env.API_AUTH_ENABLED,
+    endpoints: {
+      health: "/api/health",
+      platforms: "/api/platforms",
+    },
+    platforms: modules.map((mod) => ({
+      id: mod.id,
+      basePath: mod.basePath,
+      methods: mod.methods,
+      endpoints: {
+        info: `${mod.basePath}${mod.infoPath}?url=<URL>`,
+        download: `${mod.basePath}/download?url=<URL>`,
+        methods: `${mod.basePath}/methods`,
+      },
+    })),
+  };
+
+  const handleRoot = (c: Context) => c.json(rootPayload, 200);
+
+  app.get("/", handleRoot);
+  app.get("/api", handleRoot);
 
   app.get("/api/health", (c) => {
     return c.json(

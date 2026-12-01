@@ -35,6 +35,42 @@ function makeProvider(
 describe("Media Downloader API (Core + Spotify Module)", () => {
   const silentLogger = createLogger("silent");
 
+  it("GET / and GET /api return API overview with registered platforms and no secrets", async () => {
+    const app = createApp({
+      env: makeTestEnv({
+        API_AUTH_ENABLED: "true",
+        API_KEY: "super-secret-value",
+      }),
+      logger: silentLogger,
+      providers: [makeProvider("spotidown", async () => ({ status: false }))],
+    });
+
+    for (const path of ["/", "/api"]) {
+      const res = await app.request(path);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain("super-secret-value");
+
+      const body = JSON.parse(text) as {
+        success: boolean;
+        name: string;
+        authRequired: boolean;
+        endpoints: { health: string; platforms: string };
+        platforms: Array<{ id: string; basePath: string; endpoints: { info: string } }>;
+      };
+      expect(body.success).toBe(true);
+      expect(body.name).toBe("Media Downloader API");
+      expect(body.authRequired).toBe(true);
+      expect(body.endpoints).toEqual({
+        health: "/api/health",
+        platforms: "/api/platforms",
+      });
+      expect(body.platforms.map((p) => p.id)).toEqual(["spotify", "tiktok", "instagram"]);
+      expect(body.platforms[0]?.endpoints.info).toBe("/api/spotify/track?url=<URL>");
+      expect(body.platforms[1]?.endpoints.info).toBe("/api/tiktok/media?url=<URL>");
+    }
+  });
+
   it("GET /api/health returns running status and security headers", async () => {
     const app = createApp({
       env: makeTestEnv(),

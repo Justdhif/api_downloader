@@ -5,6 +5,7 @@ export type MediaKind = "audio" | "video" | "image" | "media";
 export interface PlatformModule {
   readonly id: string;
   readonly basePath: string;
+  readonly infoPath: string;
   readonly methods: string[];
   readonly router: Hono;
 }
