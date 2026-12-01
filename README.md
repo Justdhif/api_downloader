@@ -48,13 +48,19 @@ api_downloader/
 │   ├── config/
 │   │   └── env.ts                      # Zod-validated environment configuration
 │   ├── core/
-│   │   └── extraction/
-│   │       ├── cache.ts                # Bounded TTL cache with JWT exp clamping
-│   │       ├── engine.ts               # Generic multi-provider fallback & normalizer
-│   │       ├── providers.ts            # Reusable Scrapr provider factory
-│   │       ├── timeout.ts              # Deterministic timeout wrapper
-│   │       ├── types.ts                # Shared media/provider/extraction types
-│   │       └── url-safety.ts           # SSRF protection, HTTPS allowlist, JWT expiry parser
+│   │   ├── extraction/
+│   │   │   ├── cache.ts                # Bounded TTL cache with JWT exp clamping
+│   │   │   ├── engine.ts               # Generic multi-provider fallback & normalizer
+│   │   │   ├── providers.ts            # Reusable Scrapr provider factory
+│   │   │   ├── service.ts              # Shared MediaService
+│   │   │   ├── timeout.ts              # Deterministic timeout wrapper
+│   │   │   ├── types.ts                # Shared media/provider/extraction types
+│   │   │   └── url-safety.ts           # SSRF protection, HTTPS allowlist, JWT expiry parser
+│   │   ├── http/
+│   │   │   └── media-routes.ts         # Reusable Hono media route builder
+│   │   └── lyrics/
+│   │       ├── lrc-parser.ts           # LRC timestamp parser & title/artist extractor
+│   │       └── lrclib.service.ts       # LRCLIB client with best-effort fallback
 │   ├── middlewares/
 │   │   ├── auth.middleware.ts          # Constant-time API key authentication
 │   │   ├── error.middleware.ts         # Error sanitizer, request logger, response size guard
@@ -64,7 +70,9 @@ api_downloader/
 │   │   │   ├── index.ts
 │   │   │   ├── instagram.providers.ts
 │   │   │   └── instagram.validator.ts
-│   │   ├── spotify/                    # Spotify track extraction module
+│   │   ├── lyrics/
+│   │   │   └── lyrics.routes.ts        # Standalone GET /api/lyrics endpoint
+│   │   ├── spotify/                    # Spotify track extraction + lyrics enrichment
 │   │   │   ├── index.ts
 │   │   │   ├── spotify.controller.ts
 │   │   │   ├── spotify.providers.ts
@@ -146,6 +154,8 @@ Validated at startup via Zod in [src/config/env.ts](src/config/env.ts).
 | `MAX_RESPONSE_BYTES` | `1048576` | Max outgoing response payload size in bytes (1 MB default, max 4 MB) |
 | `DISABLED_PROVIDERS` | `""` | Comma-separated provider IDs (`spotisaver` or `spotify:spotisaver`) |
 | `CACHE_TTL_MS` | `0` | Optional in-memory cache TTL in ms (`0` disables; max `300000`, clamped to JWT `exp`) |
+| `LYRICS_ENABLED` | `true` | Enable best-effort LRCLIB synced lyrics enrichment on Spotify audio endpoints |
+| `LYRICS_TIMEOUT_MS` | `4000` | Timeout in ms for LRCLIB lyrics lookup |
 
 ## API Endpoints
 
@@ -192,8 +202,12 @@ Lists all registered platform modules and their active extraction methods:
 ### Spotify Endpoints (`/api/spotify/*`)
 
 - `GET /api/spotify/methods` — Lists active Spotify methods.
-- `GET /api/spotify/track?url=<SPOTIFY_URL>` — Extracts track metadata and normalized audio download URLs.
-- `GET /api/spotify/download?url=<SPOTIFY_URL>` — Returns resolved audio URLs (`primaryDownload` + `downloads`) without server-side file buffering.
+- `GET /api/spotify/track?url=<SPOTIFY_URL>` — Extracts track metadata, audio download URLs, and optional timestamped `lyrics` from LRCLIB (`?lyrics=false` to skip).
+- `GET /api/spotify/download?url=<SPOTIFY_URL>` — Returns resolved audio URLs (`primaryDownload` + `downloads`) and optional timestamped `lyrics` (`lines` with `time`, `startTime`, `endTime`, `text`, plus `rawLrc`) without server-side file buffering.
+
+### Lyrics Endpoint (`/api/lyrics`)
+
+- `GET /api/lyrics?track=<TITLE>&artist=<ARTIST>&duration=<SECONDS>` — Searches LRCLIB directly for synced LRC (or plain) lyrics.
 
 ### TikTok Endpoints (`/api/tiktok/*`)
 

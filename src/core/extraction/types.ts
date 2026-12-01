@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import type { TrackLyrics } from "../lyrics/lrc-parser.js";
 
 export type MediaKind = "audio" | "video" | "image" | "media";
 
@@ -79,6 +80,7 @@ export interface NormalizedMediaData {
   type: MediaKind;
   trackCount?: number;
   downloads: NormalizedDownload[];
+  lyrics?: TrackLyrics;
 }
 
 export interface MediaExtractionResult {

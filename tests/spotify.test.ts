@@ -16,6 +16,7 @@ function makeTestEnv(overrides: Record<string, string | undefined> = {}): AppEnv
     PROVIDER_TIMEOUT_MS: "1000",
     EXTRACTION_TIMEOUT_MS: "4000",
     CACHE_TTL_MS: "0",
+    LYRICS_ENABLED: "false",
     ...overrides,
   });
 }
@@ -55,7 +56,7 @@ describe("Media Downloader API (Core + Spotify Module)", () => {
         success: boolean;
         name: string;
         authRequired: boolean;
-        endpoints: { health: string; platforms: string };
+        endpoints: { health: string; platforms: string; lyrics: string };
         platforms: Array<{ id: string; basePath: string; endpoints: { info: string } }>;
       };
       expect(body.success).toBe(true);
@@ -64,6 +65,7 @@ describe("Media Downloader API (Core + Spotify Module)", () => {
       expect(body.endpoints).toEqual({
         health: "/api/health",
         platforms: "/api/platforms",
+        lyrics: "/api/lyrics?track=<TITLE>&artist=<ARTIST>",
       });
       expect(body.platforms.map((p) => p.id)).toEqual(["spotify", "tiktok", "instagram"]);
       expect(body.platforms[0]?.endpoints.info).toBe("/api/spotify/track?url=<URL>");

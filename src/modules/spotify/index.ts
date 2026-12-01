@@ -1,6 +1,7 @@
 import type { AppEnv } from "../../config/env.js";
 import { FallbackExtractionEngine } from "../../core/extraction/engine.js";
 import type { MediaProvider, PlatformModule } from "../../core/extraction/types.js";
+import type { LyricsLookup } from "../../core/lyrics/lrclib.service.js";
 import type { AppLogger } from "../../utils/logger.js";
 import { SpotifyController } from "./spotify.controller.js";
 import { createSpotifyProviders } from "./spotify.providers.js";
@@ -11,6 +12,7 @@ export interface CreateSpotifyModuleOptions {
   env: AppEnv;
   logger: AppLogger;
   providers?: readonly MediaProvider[];
+  lyricsLookup?: LyricsLookup;
 }
 
 export function createSpotifyModule(options: CreateSpotifyModuleOptions): PlatformModule {
@@ -29,7 +31,11 @@ export function createSpotifyModule(options: CreateSpotifyModuleOptions): Platfo
     },
   });
 
-  const service = new SpotifyService(engine, options.env.CACHE_TTL_MS);
+  const service = new SpotifyService(
+    engine,
+    options.env.CACHE_TTL_MS,
+    options.lyricsLookup,
+  );
   const controller = new SpotifyController(service);
 
   return {

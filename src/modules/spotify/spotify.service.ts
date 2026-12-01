@@ -5,6 +5,8 @@ import type {
   NormalizedDownload,
   NormalizedMediaData,
 } from "../../core/extraction/types.js";
+import { extractTrackAndArtist } from "../../core/lyrics/lrc-parser.js";
+import type { LyricsLookup } from "../../core/lyrics/lrclib.service.js";
 import { validateSpotifyTrackUrl } from "./spotify.validator.js";
 
 export interface SpotifyTrackResponse {
@@ -22,24 +24,37 @@ export interface SpotifyDownloadResponse {
   provider: string;
 }
 
+export interface SpotifyResolveOptions {
+  includeLyrics?: boolean;
+}
+
 /**
- * Application service for Spotify track metadata and audio link extraction.
+ * Application service for Spotify track metadata, audio link extraction, and optional lyrics enrichment.
  */
 export class SpotifyService {
   private readonly engine: FallbackExtractionEngine;
   private readonly cache: BoundedExtractionCache;
+  private readonly lyricsLookup?: LyricsLookup;
 
-  constructor(engine: FallbackExtractionEngine, cacheTtlMs = 0) {
+  constructor(
+    engine: FallbackExtractionEngine,
+    cacheTtlMs = 0,
+    lyricsLookup?: LyricsLookup,
+  ) {
     this.engine = engine;
     this.cache = new BoundedExtractionCache(cacheTtlMs);
+    this.lyricsLookup = lyricsLookup;
   }
 
   public getMethods(): string[] {
     return this.engine.getEnabledProviderNames();
   }
 
-  public async getTrack(rawUrl: unknown): Promise<SpotifyTrackResponse> {
-    const extraction = await this.resolveTrack(rawUrl);
+  public async getTrack(
+    rawUrl: unknown,
+    options: SpotifyResolveOptions = {},
+  ): Promise<SpotifyTrackResponse> {
+    const extraction = await this.resolveTrack(rawUrl, options);
     return {
       success: true,
       data: extraction.data,
@@ -47,8 +62,11 @@ export class SpotifyService {
     };
   }
 
-  public async getDownload(rawUrl: unknown): Promise<SpotifyDownloadResponse> {
-    const extraction = await this.resolveTrack(rawUrl);
+  public async getDownload(
+    rawUrl: unknown,
+    options: SpotifyResolveOptions = {},
+  ): Promise<SpotifyDownloadResponse> {
+    const extraction = await this.resolveTrack(rawUrl, options);
     const primaryDownload = extraction.data.downloads[0]!;
 
     return {
@@ -62,16 +80,43 @@ export class SpotifyService {
     };
   }
 
-  private async resolveTrack(rawUrl: unknown): Promise<MediaExtractionResult> {
+  private async resolveTrack(
+    rawUrl: unknown,
+    options: SpotifyResolveOptions,
+  ): Promise<MediaExtractionResult> {
     const { canonicalUrl } = validateSpotifyTrackUrl(rawUrl);
 
-    const cached = this.cache.get(canonicalUrl);
-    if (cached) {
-      return cached;
+    let extraction = this.cache.get(canonicalUrl);
+    if (!extraction) {
+      extraction = await this.engine.extract(canonicalUrl);
+      this.cache.set(canonicalUrl, extraction);
     }
 
-    const result = await this.engine.extract(canonicalUrl);
-    this.cache.set(canonicalUrl, result);
-    return result;
+    const shouldIncludeLyrics = options.includeLyrics !== false;
+    if (!shouldIncludeLyrics || !this.lyricsLookup) {
+      return extraction;
+    }
+
+    const { track, artist } = extractTrackAndArtist(
+      extraction.data.title,
+      extraction.data.artist,
+    );
+
+    if (!track) {
+      return extraction;
+    }
+
+    const lyrics = await this.lyricsLookup.findLyrics({ track, artist });
+    if (!lyrics) {
+      return extraction;
+    }
+
+    return {
+      ...extraction,
+      data: {
+        ...extraction.data,
+        lyrics,
+      },
+    };
   }
 }

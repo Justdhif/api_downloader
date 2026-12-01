@@ -5,10 +5,11 @@ import { z } from "zod";
 
 const PROVIDER_IDENTIFIER_REGEX = /^[a-z0-9:_-]+$/;
 
-const booleanStringSchema = z
-  .enum(["true", "false"])
-  .default("false")
-  .transform((value) => value === "true");
+const booleanStringSchema = (defaultValue: "true" | "false" = "false") =>
+  z
+    .enum(["true", "false"])
+    .default(defaultValue)
+    .transform((value) => value === "true");
 
 const positiveIntSchema = (defaultValue: number, maxValue?: number) =>
   z.coerce
@@ -37,7 +38,7 @@ const rawEnvSchema = z
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
-    API_AUTH_ENABLED: booleanStringSchema,
+    API_AUTH_ENABLED: booleanStringSchema("false"),
     API_KEY: z.string().optional(),
     CORS_ORIGIN: z.string().trim().min(1).default("*"),
     RATE_LIMIT_WINDOW_MS: positiveIntSchema(60_000, 86_400_000),
@@ -47,6 +48,8 @@ const rawEnvSchema = z
     MAX_RESPONSE_BYTES: positiveIntSchema(1_048_576, 4_194_304),
     DISABLED_PROVIDERS: z.string().optional().default(""),
     CACHE_TTL_MS: nonNegativeIntSchema(0, 300_000),
+    LYRICS_ENABLED: booleanStringSchema("true"),
+    LYRICS_TIMEOUT_MS: positiveIntSchema(4_000, 30_000),
   })
   .superRefine((data, ctx) => {
     if (data.API_AUTH_ENABLED) {
@@ -97,6 +100,8 @@ export interface AppEnv {
   MAX_RESPONSE_BYTES: number;
   DISABLED_PROVIDERS: string[];
   CACHE_TTL_MS: number;
+  LYRICS_ENABLED: boolean;
+  LYRICS_TIMEOUT_MS: number;
 }
 
 function parseCorsOrigins(raw: string): "*" | string[] {
@@ -166,6 +171,8 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     MAX_RESPONSE_BYTES: data.MAX_RESPONSE_BYTES,
     DISABLED_PROVIDERS: disabledProviders,
     CACHE_TTL_MS: data.CACHE_TTL_MS,
+    LYRICS_ENABLED: data.LYRICS_ENABLED,
+    LYRICS_TIMEOUT_MS: data.LYRICS_TIMEOUT_MS,
   };
 }
 

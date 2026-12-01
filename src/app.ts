@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { getEnv, type AppEnv } from "./config/env.js";
 import type { MediaProvider } from "./core/extraction/types.js";
+import { LrclibLyricsService, type LyricsLookup } from "./core/lyrics/lrclib.service.js";
 import { createAuthMiddleware } from "./middlewares/auth.middleware.js";
 import {
   createErrorHandler,
@@ -13,6 +14,7 @@ import {
 } from "./middlewares/error.middleware.js";
 import { createRateLimitMiddleware } from "./middlewares/rate-limit.middleware.js";
 import { createPlatformModules } from "./modules/index.js";
+import { createLyricsRoutes } from "./modules/lyrics/lyrics.routes.js";
 import { createLogger, type AppLogger } from "./utils/logger.js";
 
 const DEFAULT_AXIOS_MAX_CONTENT_BYTES = 5 * 1024 * 1024; // 5 MB safety cap for upstream HTML/JSON
@@ -22,6 +24,7 @@ export interface CreateAppOptions {
   logger?: AppLogger;
   providers?: readonly MediaProvider[];
   providerOverrides?: Partial<Record<string, readonly MediaProvider[]>>;
+  lyricsLookup?: LyricsLookup;
 }
 
 export function createApp(options: CreateAppOptions = {}): Hono {
@@ -33,6 +36,14 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   axios.defaults.maxContentLength = DEFAULT_AXIOS_MAX_CONTENT_BYTES;
   axios.defaults.maxBodyLength = DEFAULT_AXIOS_MAX_CONTENT_BYTES;
 
+  const lyricsLookup =
+    options.lyricsLookup ??
+    new LrclibLyricsService({
+      enabled: env.LYRICS_ENABLED,
+      timeoutMs: env.LYRICS_TIMEOUT_MS,
+      logger,
+    });
+
   const providerOverrides: Partial<Record<string, readonly MediaProvider[]>> = {
     ...options.providerOverrides,
     ...(options.providers ? { spotify: options.providers } : {}),
@@ -42,6 +53,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     env,
     logger,
     providerOverrides,
+    lyricsLookup,
   });
 
   const app = new Hono();
@@ -76,6 +88,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     endpoints: {
       health: "/api/health",
       platforms: "/api/platforms",
+      lyrics: "/api/lyrics?track=<TITLE>&artist=<ARTIST>",
     },
     platforms: modules.map((mod) => ({
       id: mod.id,
@@ -127,6 +140,10 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     app.use(`${mod.basePath}/*`, authMiddleware);
     app.route(mod.basePath, mod.router);
   }
+
+  app.use("/api/lyrics", authMiddleware);
+  app.use("/api/lyrics/*", authMiddleware);
+  app.route("/api/lyrics", createLyricsRoutes(lyricsLookup));
 
   app.onError(createErrorHandler(logger));
   app.notFound(notFoundHandler);
